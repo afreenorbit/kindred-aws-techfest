@@ -104,6 +104,21 @@ Amazon EventBridge Scheduler ──(every minute)──► the same Lambda: the 
 | **Amazon CloudWatch Logs** | The function's logs, kept 3 days | Debugging the live demo. |
 | **AWS Budgets** | A monthly budget alarm on the account | A guard against surprise costs. |
 
+### In the AWS console
+
+The live deployment in our account, region ap-south-1 (Mumbai):
+
+| | |
+|---|---|
+| ![AWS Lambda: the kindred-api function, triggered by EventBridge Scheduler, with its function URL](screenshots/aws-01-lambda-function.jpg) | ![AWS Lambda monitoring: invocations, duration, and zero errors with a 100% success rate](screenshots/aws-02-lambda-monitoring.jpg) |
+| **AWS Lambda:** `kindred-api`, a container-image function, woken by EventBridge Scheduler | **Lambda monitoring:** real traffic, 0 errors, 100% success rate |
+| ![Amazon DynamoDB: the kindred table, one snapshot and change records per graph (hosp_pun, hosp_jai, hosp_che, ...)](screenshots/aws-03-dynamodb-items.jpg) | ![Amazon CloudFront: two origins, the S3 web app and the Lambda API](screenshots/aws-04-cloudfront-origins.jpg) |
+| **Amazon DynamoDB:** every graph as a snapshot plus change records (here the private hospital graphs) | **Amazon CloudFront:** one site, two origins: S3 for the app, Lambda for `/api/*` |
+| ![Amazon S3: the web app bucket and the audio/translation cache bucket](screenshots/aws-05-s3-buckets.jpg) | ![Amazon EventBridge Scheduler: kindred-watch, enabled](screenshots/aws-06-eventbridge-schedule.jpg) |
+| **Amazon S3:** the web app, and the cache for spoken and translated walkthroughs | **EventBridge Scheduler:** `kindred-watch`, the agents' every-minute watch |
+| ![Amazon ECR: the kindred-api container image](screenshots/aws-07-ecr-image.jpg) | |
+| **Amazon ECR:** the API's container image | |
+
 ### AWS Free Tier
 
 The prototype is built and deployed on the AWS Free Tier. Nothing runs all the time: there is no EC2, RDS, NAT gateway or
