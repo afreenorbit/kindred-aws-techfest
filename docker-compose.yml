@@ -1,0 +1,43 @@
+# KindRed on one machine: DynamoDB Local holds the graphs (the same table layout as on AWS), the API, and the web app.
+# AWS's own AI services (Bedrock, Polly, Translate) need AWS credentials: set AWS_PROFILE or AWS_ACCESS_KEY_ID /
+# AWS_SECRET_ACCESS_KEY in .env, or leave them out and Ask KindRed falls back to its rules and English text.
+services:
+  dynamodb:
+    image: amazon/dynamodb-local:latest
+    command: ["-jar", "DynamoDBLocal.jar", "-sharedDb", "-dbPath", "/home/dynamodblocal/data"]
+    volumes: ["dynamodb-data:/home/dynamodblocal/data"]
+    user: root
+    ports: ["8001:8000"]
+  backend:
+    build: { context: ., dockerfile: backend/Dockerfile }
+    environment:
+      KINDRED_STORE: dynamodb
+      KINDRED_DYNAMODB_ENDPOINT: http://dynamodb:8000
+      KINDRED_TABLE: kindred
+      AWS_REGION: ${AWS_REGION:-ap-south-1}
+      # DynamoDB Local accepts any credentials; Bedrock, Polly and Translate need real ones.
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-local}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-local}
+      AWS_SESSION_TOKEN: ${AWS_SESSION_TOKEN:-}
+      # Ask KindRed's model: "groq" (free tier, gpt-oss-120b; set GROQ_API_KEY), or "bedrock", "ollama", "anthropic".
+      KINDRED_ASK_PROVIDER: ${KINDRED_ASK_PROVIDER:-groq}
+      KINDRED_BEDROCK_MODEL: ${KINDRED_BEDROCK_MODEL:-openai.gpt-oss-120b-1:0}
+      # Amazon Polly and Translate for the spoken walkthroughs: "polly" or "off".
+      KINDRED_VOICE: ${KINDRED_VOICE:-off}
+      # The most the AI services may cost in a day (USD); calls stop for the day once it is reached.
+      KINDRED_AI_DAILY_USD: ${KINDRED_AI_DAILY_USD:-0.10}
+      OLLAMA_URL: ${OLLAMA_URL:-http://host.docker.internal:11434}
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    volumes: ["./data:/app/data"]
+    ports: ["8000:8000"]
+    depends_on: [dynamodb]
+  web:
+    build:
+      context: ./web
+      args: { NEXT_PUBLIC_API_URL: "http://localhost:8000" }
+    ports: ["3001:3001"]
+    depends_on: [backend]
+
+volumes:
+  dynamodb-data:

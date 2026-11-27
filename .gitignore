@@ -1,0 +1,15 @@
+node_modules/
+.next/
+__pycache__/
+*.egg-info/
+.pytest_cache/
+.env
+.venv/
+*.tsbuildinfo
+.claude/
+loadtest/out/
+web/out/
+# video renders, source footage and QA frames (large or personal)
+*.mp4
+recordings/reference/
+recordings/kindred-aws-video/out/

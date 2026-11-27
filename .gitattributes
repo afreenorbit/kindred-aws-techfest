@@ -1,0 +1,8 @@
+# Every text file is stored and checked out with LF line endings, on Windows too, so the Docker images and diffs stay
+# clean regardless of who edits a file.
+* text=auto eol=lf
+*.sh text eol=lf
+*.docx binary
+*.png binary
+*.jpg binary
+*.ico binary
