@@ -1,0 +1,8 @@
+[
+  { "name": "graph",   "route": "/graph",       "full": true,  "settle": 5000 },
+  { "name": "case_en", "route": "/case/P-0154", "full": false },
+  { "name": "case_hi", "route": "/case/P-0154", "full": false, "clicks": [ { "button": "हिन्दी", "wait": 3500 } ] },
+  { "name": "live",    "route": "/agents",      "full": false, "settle": 4000,
+    "clicks": [ { "button": "Shared demo · make my own copy", "wait": 25000, "goto": "/agents" }, { "button": "Play on its own", "wait": 6000 } ],
+    "series": { "count": 5, "every": 7000 } }
+]

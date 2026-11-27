@@ -1,0 +1,13 @@
+[
+  { "name": "home",    "route": "/",                "full": false },
+  { "name": "pool",    "route": "/pool",            "full": true, "settle": 6000 },
+  { "name": "sunita",  "route": "/patients/sunita", "full": true, "settle": 5000 },
+  { "name": "family",  "route": "/families/P-0154", "full": true, "settle": 6000 },
+  { "name": "swaps",   "route": "/swaps",           "full": false },
+  { "name": "ask",     "route": "/ask",             "full": true, "settle": 6000 },
+  { "name": "impact",  "route": "/impact",          "full": false },
+  { "name": "agents_before", "route": "/agents", "full": false, "settle": 5000,
+    "clicks": [ { "button": "Shared demo · make my own copy", "wait": 25000, "goto": "/agents" } ] },
+  { "name": "agents_after", "route": "/agents", "full": true, "settle": 3000,
+    "clicks": [ { "button": "Run a week now", "wait": 60000 } ] }
+]

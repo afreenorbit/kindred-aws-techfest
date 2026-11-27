@@ -1,0 +1,21 @@
+[
+  { "from": 0,    "to": 165,  "text": "A mother wants to give her child a kidney, or part of her liver. Their blood types don't match." },
+  { "from": 165,  "to": 255,  "text": "One in three family donors in India is ruled out this way." },
+  { "from": 255,  "to": 330,  "text": "A swap fixes it: two families trade donors." },
+  { "from": 330,  "to": 405,  "text": "But one failed lab test can break the whole chain." },
+  { "from": 405,  "to": 495,  "text": "KindRed fixes that, for kidney and liver, live on AWS." },
+  { "from": 495,  "to": 585,  "text": "One live map shows every hospital, family and swap." },
+  { "from": 585,  "to": 705,  "text": "Each patient is tracked week by week: kidney function, or a liver patient's MELD score." },
+  { "from": 705,  "to": 810,  "text": "The graph explains why a donor can't give: blood group, tissue type, antibodies." },
+  { "from": 810,  "to": 900,  "text": "KindRed finds two- and three-way swaps, each with a backup ready." },
+  { "from": 900,  "to": 1005, "text": "If a lab test fails, KindRed finds a replacement family and never repeats that link." },
+  { "from": 1005, "to": 1155, "text": "Ten agents work live in the background: matching, chasing papers, booking tests, updating families." },
+  { "from": 1155, "to": 1230, "text": "The committee sees which papers are still missing." },
+  { "from": 1230, "to": 1335, "text": "Each family sees only its own case, in plain words, in English or Hindi." },
+  { "from": 1335, "to": 1440, "text": "Coordinators ask in plain English, and every answer is checked against the graph." },
+  { "from": 1440, "to": 1575, "text": "How it works explains the graph model: families, medical facts, swaps as loops, and nothing forgotten." },
+  { "from": 1575, "to": 1710, "text": "On AWS, CloudFront and S3 serve the app, and Lambda runs the API and the agents." },
+  { "from": 1710, "to": 1860, "text": "DynamoDB holds the graph, EventBridge wakes the agents every minute, Polly and Translate speak to families." },
+  { "from": 1860, "to": 1980, "text": "In a simulated year: 76% more transplants, and 14% fewer wasted lab tests." },
+  { "from": 1980, "to": 2085, "text": "KindRed. When a donor can't match, there's still a way." }
+]
