@@ -1,0 +1,18 @@
+# The KindRed API as an AWS Lambda container image (built from the repo root by deploy/aws/deploy.sh).
+FROM public.ecr.aws/lambda/python:3.12
+
+ENV PYTHONPATH=/var/task/backend \
+    PYTHONDONTWRITEBYTECODE=1 \
+    KINDRED_STORE=dynamodb \
+    KINDRED_WATCH=0
+
+COPY backend/pyproject.toml /var/task/backend/pyproject.toml
+RUN pip install --no-cache-dir "fastapi>=0.110" "ortools>=9.10" "pyyaml>=6" "mcp>=1.2,<2" "anthropic>=1.0" \
+        "httpx>=0.27" "mangum>=0.17" "boto3>=1.34"
+
+COPY backend/swapnet /var/task/backend/swapnet
+COPY backend/queries /var/task/backend/queries
+COPY data /var/task/data
+RUN python -m compileall -q /var/task/backend/swapnet
+
+CMD ["swapnet.aws_lambda.handler"]
