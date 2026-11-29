@@ -11,6 +11,7 @@ Built for the **Campus to Cloud Hackathon (sponsored by AWS) at Techfest, IIT Bo
 | | |
 |---|---|
 | **Live prototype** | **https://d2m0nien988zxy.cloudfront.net** |
+| **Demo video** | **https://youtu.be/_lK2sSrfMqQ** |
 | **Region** | AWS ap-south-1 (Mumbai) |
 | **Team KindRed** | Abhishek M Shivanagoudar · Afreen Hossain · Akshay R |
 | **Data** | Synthetic demo data only. No real patients. Decision support, not a clinical tool. |
