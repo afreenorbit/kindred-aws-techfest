@@ -177,7 +177,7 @@ the shared patients.
 Everything runs locally with Docker (DynamoDB Local stands in for DynamoDB):
 
 ```bash
-git clone <repository> kindred && cd kindred
+git clone https://github.com/afreenorbit/kindred-aws-techfest kindred && cd kindred
 docker compose up --build -d          # http://localhost:3001
 ```
 
