@@ -217,7 +217,7 @@ person approves every swap and every repair.
 
 ## Team
 
-**Team KindRed:** Abhishek M Shivanagoudar, Afreen Hossain, Akshay R.
+**Team KindRed:** Abhishek M Shivanagoudar, Afreen Hossain.
 
 We used an AI coding assistant (Claude Code) while building KindRed, for writing and refactoring code, tests and
 documentation. The idea, the graph model, the matching and repair approach and the decisions are the team's.
