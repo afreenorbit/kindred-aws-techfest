@@ -3,18 +3,19 @@
 # a few dollars a month at most (deploy/aws/README.md has the bill):
 #
 #   Amazon DynamoDB        the graphs and small expiring keys (one on-demand table, TTL on `exp`)
-#   AWS Lambda             the API (a container image), with a function URL and a cap of 10 concurrent instances
+#   AWS Lambda             the API (a container image), with a function URL and a cap of 25 concurrent instances
 #   Amazon ECR             the API's image (only the last 2 kept)
 #   Amazon S3              the static web app, and a cache for spoken and translated walkthroughs (expires in 30 days)
 #   Amazon CloudFront      HTTPS in front of both; /api/* goes to Lambda, the rest to S3; a CloudFront Function routes pages
 #   Amazon EventBridge     Scheduler: the agents' watch, once a minute (skipped while nobody is using the site)
-#   Amazon Bedrock         Ask KindRed's model; Amazon Polly and Amazon Translate: spoken walkthroughs
+#   Amazon Bedrock         Ask KindRed's model (Groq until the account has Bedrock access); Amazon Polly and
+#                          Amazon Translate: spoken walkthroughs
 #   AWS IAM                one role for the function, one for the scheduler
 #   Amazon CloudWatch      the function's logs, kept 3 days
-#   AWS Systems Manager    Parameter Store: the secret CloudFront sends to the function
+#   AWS Systems Manager    Parameter Store: the secret CloudFront sends to the function, and the Groq key
 #   AWS Budgets            a monthly budget with an alert (set ALERT_EMAIL to be emailed at 80% and 100%)
 #
-# Usage (from the repo root, with Docker running):  bash deploy/aws/deploy.sh [all|api|web|seed]
+# Usage (from the repo root, with Docker running):  bash deploy/aws/deploy.sh [all|base|api|web|budget|seed|config]
 set -euo pipefail
 export MSYS_NO_PATHCONV=1 AWS_PAGER=""
 

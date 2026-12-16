@@ -8,7 +8,7 @@ MATCH (p)-[:HAS_DONOR]->(d:Donor), (p)-[:HAS_PATIENT]->(r:Patient)
 OPTIONAL MATCH (d)-[:HAS_LIVER]->(lv:LiverProfile)
 OPTIONAL MATCH (p)-[:IN_LOOP]->(l:Loop) WHERE l.status IN $active
 WITH p, h, d, r, lv, head(collect(l.loop_id)) AS loop_id
-// Live link counts come from Q31_pair_link_counts: FalkorDB mis-counted them when chained here.
+// Live link counts come from Q31_pair_link_counts, not from this query.
 OPTIONAL MATCH (x:Crossmatch)-[:PATIENT_OF]->(p)
 WITH p, h, d, r, lv, loop_id, collect(x.result) AS tests
 RETURN p.pair_id AS pair_id, p.organ AS organ, h.code AS code, h.city AS city, p.status AS status,

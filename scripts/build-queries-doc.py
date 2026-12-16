@@ -1,7 +1,7 @@
 """Write docs/queries.md from backend/queries/*.cypher, so the list of queries can't drift from the code.
 
 Each entry is the file's own header comment, whether it runs read-only (the same rule the app uses: no CREATE, MERGE,
-SET, DELETE or REMOVE outside comments means GRAPH.RO_QUERY), and the full Cypher. With --live URL, the run counts and
+SET, DELETE or REMOVE outside comments means the engine runs it read-only), and the full Cypher. With --live URL, the run counts and
 p50/p95 timings measured on that running server are added.
 
     python scripts/build-queries-doc.py [--live https://<api-host>]
@@ -87,7 +87,7 @@ def main() -> None:
         out.append(row)
     out += ["", "## The queries", ""]
     for q in qs:
-        out += [f"### {q['name']}", "", f"{'Read-only (`GRAPH.RO_QUERY`).' if q['read_only'] else 'Writes.'} "
+        out += [f"### {q['name']}", "", f"{'Read-only (the engine refuses any write).' if q['read_only'] else 'Writes.'} "
                 f"File: [`backend/queries/{q['name']}.cypher`](../backend/queries/{q['name']}.cypher)", "",
                 "```cypher", q["text"], "```", ""]
     OUT.write_text("\n".join(out), encoding="utf-8", newline="\n")

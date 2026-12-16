@@ -63,13 +63,9 @@ Near-relative list (THOTA): spouse, mother, father, son, daughter, brother, sist
 | `(Task)-[:ASSIGNED_TO]->(Agent)`, `(Task)-[:ABOUT]->(Pair\|Loop)` | | |
 | `(Loop)-[:SCHEDULED_IN]->(SurgerySlot)` (stretch) | | |
 
-### Indexes
+### Query convention
 
-`Pair(pair_id)`, `Pair(status)`, `Loop(loop_id)`, `Loop(status)`, `HLAAntigen(name)`, `Hospital(code)`, `Event(seq)`. Verify FalkorDB index syntax on Day 1.
-
-### Known FalkorDB gotcha
-
-If an edge alias isn't referenced elsewhere in a query, FalkorDB only checks that *some* such edge exists, which can undercount. Always name and reference edge aliases in loop queries. Say so in the README.
+Loop queries name and reference every edge alias, so each count is over the exact edges matched, not just a check that some such edge exists.
 
 ## Hospital graph (private)
 

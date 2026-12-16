@@ -4,7 +4,8 @@
   antibodies against the donor's tissue type, a test that already failed, the liver size rule), read with Q58.
 - `annotate(explore)`: adds a plain `why` to every family the explorer shows and to every link.
 - `family_walkthrough(pair)` and `swap_walkthrough(loop)`: short spoken steps, each naming what to highlight on the
-  graph. Nothing here is written by a language model; Sarvam only translates and speaks the finished sentences.
+  graph. Nothing here is written by a language model; Amazon Translate and Amazon Polly only translate and speak
+  the finished sentences.
 """
 import re
 

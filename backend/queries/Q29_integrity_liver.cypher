@@ -1,6 +1,6 @@
 // Liver program completeness checks: liver profile, graft-size confirmation, and the evaluation and review statuses
 // of families in loops in play. Workflow checks only; statuses are program configuration, not diagnoses.
-// (A WITH follows each filtered MATCH: in FalkorDB a MATCH straight after a WHERE can drop that filter.)
+// A WITH follows each filtered MATCH, so its filter applies before the next MATCH.
 MATCH (p:Pair {organ: 'liver'})-[:HAS_DONOR]->(d:Donor) WHERE NOT (d)-[:HAS_LIVER]->(:LiverProfile)
 RETURN 'missing_liver_profile' AS check, 'error' AS severity, p.pair_id AS ref, 'liver' AS organ,
        'Liver donor has no liver profile in the shared pool' AS detail

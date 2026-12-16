@@ -1,6 +1,6 @@
 // Multi-hop reach: which waiting families of the same program a family's donor can reach in at most $hops donations
 // (1 to 3) over live links, with the shortest route found to each. Depth is a parameter, so the same question can be
-// asked at depth 1 and depth 3. FalkorDB doesn't take a parameter as a path bound, hence *1..3 plus the length filter.
+// asked at depth 1 and depth 3. The path bound is fixed at *1..3 and a length filter applies $hops.
 MATCH (a:Pair {pair_id: $pair_id})
 MATCH path = (a)-[:CAN_GIVE_TO*1..3]->(b:Pair)
 WHERE length(path) <= $hops AND b <> a AND b.status = 'waiting' AND b.organ = a.organ

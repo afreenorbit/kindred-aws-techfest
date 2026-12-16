@@ -88,32 +88,18 @@ The demo patients' journeys are fully agentic: no step waits for a person (docs/
 
 Hand-offs are `Task {kind: 'handoff'}` nodes `ASSIGNED_TO` an agent and `ABOUT` the pair. Each agent picks up its own open tasks (`health.run_handoffs`), from the API and from the background watch.
 
-## MCP tools (18 named, plus read-only Cypher)
+## MCP tools
 
-Served by `backend/swapnet/mcp`. Each tool wraps named queries from `queries.md` or the optimiser and returns the query ID it ran, so the UI can show the Cypher. Built following Anthropic's mcp-builder skill (Python / FastMCP path), including its evaluation step.
+Served by `backend/swapnet/mcp/server.py` (FastMCP, stdio; runs as a subprocess inside the Lambda function). Each tool runs named queries from `queries.md` or the optimiser and returns the queries it ran, so the UI can show the Cypher. There is no raw-Cypher tool: no client, and no language model, ever writes a query.
 
-| # | Tool | Wraps | Used by | Tier |
-|---|---|---|---|---|
-| 1 | `add_pair(fields)` | Q01, Q02, publish | Intake | must |
-| 2 | `virtual_crossmatch(donor, patient)` | Q03 | Intake, Matching | must |
-| 3 | `components()` | Q07 | Matching | must |
-| 4 | `find_loops(max_len, component?)` | Q04, Q05, Q06 | Matching | must |
-| 5 | `optimise(candidates, policy)` | optimiser | Matching | must |
-| 6 | `save_plan(plan)` | Q08 | Matching | must |
-| 7 | `explain(loop_id)` | Q13 | all | must |
-| 8 | `offer_loop(loop_id)` | Q09 | Matching | must |
-| 9 | `respond_offer(offer_id, response, reason)` | Offer write | Intake | must |
-| 10 | `record_crossmatch(test_id, result)` | Crossmatch write → Q10 on positive | Crossmatch coordinator | must |
-| 11 | `record_failure(ref, cause, detail)` | Q10 | all | must |
-| 12 | `local_repair(pair_ids, hops)` | Q11, Q12, optimiser | Matching | must |
-| 13 | `decision_trail(id)` | Q14 | Matching, UI | must |
-| 14 | `committee_readiness(loop_id)` | Q15 | Committee clerk | must |
-| 15 | `escalate(task)` | Task write | Matching, Committee clerk | must |
-| 16 | `patient_status(pair_id)` | Q16 | Patient liaison | must |
-| 17 | `scan_integrity()` | Q22 | Integrity | stretch |
-| 18 | `herb_check(pair_id, herb)` | kb graph | Medication safety | stretch |
-
-Plus FalkorDB's own MCP server in read-only mode (`FALKORDB_DEFAULT_READONLY=true`) for raw Cypher.
+| Group | Tools |
+|---|---|
+| Intake and matching | `add_pair`, `virtual_crossmatch`, `components`, `find_loops`, `find_exchange_candidates`, `optimise`, `run_plan`, `program_rules` |
+| Offers, tests and repair | `offer_loop`, `respond_offer`, `run_lab_tests`, `record_crossmatch`, `lab_crossmatch_preview`, `local_repair`, `failure_memory` |
+| Explanations and audit | `explain`, `explain_evidence`, `decision_trail`, `integrity_checks`, `committee_readiness`, `escalate` (hands a decision to a person) |
+| Graph questions (read-only) | `withdrawal_impact`, `reachable_within`, `connection_path`, `bridge_families` (betweenness), `match_ease` (PageRank), `recall` |
+| Families and demo patients | `patient_status`, `patient_memory`, and the coordinator agent's weekly tools: `patient_case_state`, `patient_find_swaps`, `patient_form_swap`, `patient_run_tests`, `patient_request_papers`, `patient_book_surgery`, `patient_wait` |
+| Demo | `reset_demo` |
 
 ## Optimiser (the only non-graph decision step)
 

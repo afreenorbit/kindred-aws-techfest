@@ -10,7 +10,7 @@ MATCH (a:Pair)-[:HAS_DONOR]->(d:Donor)-[:HAS_ABO]->(dg:BloodGroup)-[:ABO_OK]->(p
 WHERE (a = n OR b = n) AND a <> b AND a.organ = 'liver' AND b.organ = 'liver'
   AND a.status IN ['waiting','offered','testing','locked'] AND b.status IN ['waiting','offered','testing','locked']
   AND NOT (a)-[:FAILED]->(b)
-// This WITH is required: in FalkorDB a MATCH straight after a pattern predicate loses its new variable.
+// This WITH keeps the new variable in scope after the pattern predicate.
 WITH a, b, d, r, dg, pg
 MATCH (d)-[:HAS_LIVER]->(lv:LiverProfile)
 WHERE coalesce(lv.anatomy_review, 'UNKNOWN') <> 'INELIGIBLE' AND coalesce(lv.donor_evaluation, 'UNKNOWN') <> 'INELIGIBLE'

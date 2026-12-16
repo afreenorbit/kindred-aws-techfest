@@ -1,6 +1,6 @@
 // Kidney program completeness checks: sensitisation information, and the lab crossmatch on every link of loops in
-// play. Workflow checks only; no clinical judgement. (A WITH follows each filtered MATCH: in FalkorDB a MATCH
-// straight after a WHERE can drop that filter.)
+// play. Workflow checks only; no clinical judgement. A WITH follows each filtered MATCH, so its filter applies
+// before the next MATCH.
 MATCH (p:Pair {organ: 'kidney'})-[:HAS_PATIENT]->(r:Patient) WHERE r.cpra IS NULL
 RETURN 'missing_sensitisation' AS check, 'warn' AS severity, p.pair_id AS ref, 'kidney' AS organ,
        'Patient has no cPRA recorded' AS detail

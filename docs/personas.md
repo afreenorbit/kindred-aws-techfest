@@ -6,7 +6,7 @@ appointments, run the tests, collect the committee papers, book the transplant a
 on the live map** jumps to the map with that swap in focus. Sign-up and login are a later feature; `access.py` is still
 the one place a real identity provider would plug in.
 
-**FalkorDB is the only database.** Everything below is graph data.
+Everything below is graph data, held by KindRed's own graph engine and saved in Amazon DynamoDB.
 
 ## The two personas
 

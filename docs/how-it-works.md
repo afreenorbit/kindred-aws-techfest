@@ -1,9 +1,14 @@
 # How KindRed works (for reviewers)
 
-The platform-level detail that used to live on the "How it works" screen. The screen still opens at `/graph` (live
-graph counts and query timings); it is just no longer in the menu.
+The platform-level detail behind the app. The How it works screen opens at `/graph` (live graph counts and query
+timings); it is not in the menu.
 
-## FalkorDB is the only database
+## The graphs: KindRed's own engine, saved in Amazon DynamoDB
+
+KindRed runs its own openCypher engine in memory (`backend/swapnet/graph/engine.py`) inside AWS Lambda. Each graph is
+saved to Amazon DynamoDB as a compressed snapshot plus one small change record per write
+(`backend/swapnet/graph/persist.py`); a Lambda instance catches up by reading only the changes it hasn't applied.
+Locally, DynamoDB Local stands in for DynamoDB.
 
 | Graph | Holds |
 |---|---|
@@ -12,8 +17,9 @@ graph counts and query timings); it is just no longer in the menu.
 | `mem_sunita`, `mem_rajesh` | One memory graph per demo patient: sessions, findings, beliefs (`Fact` with `SUPERSEDES`), playbooks, swap searches |
 | `chat_sunita`, `chat_rajesh` | The ongoing conversation about each patient; never deleted by Replay or Restart demo |
 
-Every query is a named file in `backend/queries/` (Q00–Q59). Read-only ones run through `GRAPH.RO_QUERY`, so FalkorDB
-itself refuses a write from them.
+Every query is a named file in `backend/queries/` (Q00–Q59). A query with no write clause runs read-only, so the engine
+itself refuses a write from it. The graph algorithms (`algo.WCC`, `algo.betweenness`, `algo.pageRank`) and
+`shortestPath` run in the same engine (`backend/swapnet/graph/algos.py`).
 
 ## Track 1: agents that act on connected data
 
@@ -35,7 +41,7 @@ itself refuses a write from them.
 | Persistent conversation | Each patient's chat (`chat_<id>`, Q52–Q53) and Ask KindRed's remembered answers (Q37–Q39). An answer that rests on memory says so, with the date each piece was learned and which agent learned it ("Answered from memory" under the answer, in Kin, the patient chat and Ask KindRed) |
 | Shared state and hand-offs | Agents coordinate only through `Task` nodes in the exchange graph (Q48) |
 | Agents read each other's memory | Every step lists what it read first and who wrote it (`agents/recall.py`): the coordinator reads the health watch's beliefs and findings and the crossmatch coordinator's failed links; the matching agent reads the failure memory before it searches (Q54); the scheduler, clerk and liaison pick up the health watch's tasks. Shown as "Read before acting" on each patient's page and on swap timelines |
-| High-concurrency reads and writes | Optimistic `version` check on every family write (Q01). Measured with `python -m swapnet.sim.concurrency`: up to 16 agents publishing or updating at once while the matcher searches, and up to 16 agents updating one family at the same moment; no write lost (README, "Concurrency test"). And through the whole API with Artillery (`loadtest/`): many visitors reading and writing at once in a private copy, then a count in the graph that every write landed exactly once, and 20 people pressing Next week on one patient in the same second, of whom exactly one moves it (README, "Load test") |
+| High-concurrency reads and writes | Optimistic `version` check on every family write (Q01), and on every graph save to DynamoDB, so concurrent agents never lose a write. Measured with `python -m swapnet.sim.concurrency` (agents publishing or updating at once while the matcher searches) and through the whole API with Artillery (`loadtest/`): many visitors reading and writing at once in a private copy, then a count in the graph that every write landed exactly once, and 20 people pressing Next week on one patient in the same second, of whom exactly one moves it |
 | Per user / tenant | One graph per hospital; one memory graph per patient; and a **private copy of the whole demo per visitor** (`swapnet/worlds.py`): its own graphs with the copy's id as a prefix, so two judges never move the same journey |
 
 See docs/personas.md for the demo patients' week, docs/agents-and-tools.md for every agent and tool, and
@@ -49,36 +55,42 @@ tried and why each one failed (Q58: blood group, antibodies against the donor's 
 the liver size rule, or a family already in another swap), the 2-way and 3-way swaps found, and what the agents chose.
 Each step names the nodes and links to highlight. The same reasons appear when you hover over a circle or a line.
 
-Sarvam (sarvam.ai) translates the finished sentences into 10 Indian languages and reads them aloud (`swapnet/voice.py`,
-`SARVAM_API_KEY`). The key stays on the server; audio and translations are cached. No language model writes the steps.
+**Amazon Translate** turns the finished sentences into 10 Indian languages and **Amazon Polly** reads them aloud in
+English and Hindi (`swapnet/voice.py`); for the other languages the browser's own voice reads the translated text. Both
+run with the Lambda function's IAM role, so no key reaches the browser. Audio and translations are cached in S3, and
+every call counts against a daily spend ceiling (`KINDRED_AI_DAILY_USD`); past it, the walkthrough falls back to English
+text and the browser's voice. No language model writes the steps.
 
 ## Two people at once
 
-- **Private copies.** The top bar's "make my own copy" builds the whole demo again in the visitor's own FalkorDB graphs
+- **Private copies.** The top bar's "make my own copy" builds the whole demo again in the visitor's own graphs
   (`<id>__exchange`, `<id>__hosp_hyd`, `<id>__mem_sunita`, `<id>__chat_sunita`, ...). The id travels as the
   `X-KindRed-World` header; a context variable routes every query to that copy's graphs (`db.real`). Copies expire after
-  6 hours unused (`KINDRED_WORLD_TTL`), at most 20 at once (`KINDRED_MAX_WORLDS`). The background watch works in every
-  live copy.
+  6 hours unused (`KINDRED_WORLD_TTL`, enforced with DynamoDB TTL), at most 20 at once (`KINDRED_MAX_WORLDS`). The
+  background watch works in every live copy.
 - **On the shared demo**, "Next week" sends the week the page shows. If the journey has moved on (someone else pressed
   it), or another advance is running, the request is refused with a plain message instead of moving the patient twice.
 
-## Language models on demo day
+## Language models
 
-Groq's free key allows a few thousand tokens a minute per model. When one model is rate limited, KindRed moves to the
-next one (`KINDRED_GROQ_FALLBACK`, default `openai/gpt-oss-20b`), which has its own quota; if every model is busy the
-coordinator's rules run that week's step and say so. For a live demo with many visitors, use a paid Groq key or set
-`KINDRED_ASK_PROVIDER=anthropic` with `ANTHROPIC_API_KEY`.
+Ask KindRed and the coordinator agent use **gpt-oss-120b**. The backend supports **Amazon Bedrock** (Converse API with
+tool use, called with the Lambda role). This AWS account doesn't have Bedrock model access yet, so the live demo calls
+the same model through Groq's free tier, with its key in SSM Parameter Store. When the model is rate limited, KindRed
+moves to the next one (`KINDRED_GROQ_FALLBACK`, default `openai/gpt-oss-20b`); if every model is busy, the
+coordinator's rules run that week's step and say so. Switching to Bedrock is one setting:
+`ASK_PROVIDER=bedrock bash deploy/aws/deploy.sh config`.
 
 ## Seeing the agents work: the Agents page
 
-The agents run on their own: the background watch sweeps every 30 seconds, in the shared demo and every private copy,
-and the coordinator agent and health watch act each simulated week. `/agents` shows this as a graph built from FalkorDB
-on every refresh (`swapnet/agents/network.py`, `GET /api/agents/graph`): `Agent` nodes, `Decision -[:MADE_BY]-> Agent`
-with what each decision read first and who wrote it, `Task -[:ASSIGNED_TO]-> Agent`, the `Event` feed, Ask KindRed's
-`Question` nodes and the findings in each patient's memory graph. Agents sit around the four kinds of graph they share
-(the pool, the hospital graphs, each patient's memory); every line is a write, a read or a hand-off through a `Task`
-node, and none joins two agents directly. New actions play on the graph one at a time as they arrive. Nothing on the
-page triggers the agents; it only shows what they already did.
+The agents run on their own: Amazon EventBridge Scheduler wakes the background watch every minute, in the shared demo
+and every private copy (it skips its sweep after 20 idle minutes), and the coordinator agent and health watch act each
+simulated week. `/agents` shows this as a graph built from the stored graphs on every refresh
+(`swapnet/agents/network.py`, `GET /api/agents/graph`): `Agent` nodes, `Decision -[:MADE_BY]-> Agent` with what each
+decision read first and who wrote it, `Task -[:ASSIGNED_TO]-> Agent`, the `Event` feed, Ask KindRed's `Question` nodes
+and the findings in each patient's memory graph. Agents sit around the four kinds of graph they share (the pool, the
+hospital graphs, each patient's memory); every line is a write, a read or a hand-off through a `Task` node, and none
+joins two agents directly. New actions play on the graph one at a time as they arrive. Nothing on the page triggers the
+agents; it only shows what they already did.
 
 ## Kin talks about the patient you're looking at
 

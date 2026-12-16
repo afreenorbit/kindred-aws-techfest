@@ -1,6 +1,6 @@
 # KindRed's Cypher queries
 
-Every query KindRed runs against FalkorDB is a named, parameterised file in `backend/queries/`: 59 in all, 45 read-only and 14 that write. No query is built from strings, and the language models never write Cypher: they choose a tool, and each tool runs one of these files. A query with no `CREATE`, `MERGE`, `SET`, `DELETE` or `REMOVE` runs through `GRAPH.RO_QUERY`, so FalkorDB itself refuses a write from it.
+Every query KindRed runs against its graphs is a named, parameterised file in `backend/queries/`: 59 in all, 45 read-only and 14 that write. No query is built from strings, and the language models never write Cypher: they choose a tool, and each tool runs one of these files. A query with no `CREATE`, `MERGE`, `SET`, `DELETE` or `REMOVE` runs read-only, so the graph engine itself refuses a write from it.
 
 This page is generated from the files by `scripts/build-queries-doc.py`; the How it works page (`/graph`) shows the same list with live timings.
 
@@ -46,12 +46,12 @@ This page is generated from the files by `scripts/build-queries-doc.py`; the How
 | [`Q25_program_pairs`](#q25_program_pairs) | Shared exchange facts for every pair in one program ($organ = 'kidney' or 'liver'; null = every program), for the pool table and the program APIs. De-identified: names, documents and clinical notes stay in hosp_<city>. Kidney facts: cPRA, untyped loci, crossmatch results. Liver facts: MELD, weight, volumetry and evaluation statuses. | yes |
 | [`Q26_loop_evidence`](#q26_loop_evidence) | Evidence for every link of one loop: the facts written on the CAN_GIVE_TO edge, the pre-surgery test on that link (lab crossmatch or donor work-up), and any remembered failure. Explanations may use only these facts. The organs of both pairs come back too, so the caller can check the loop never mixed organs. | yes |
 | [`Q27_integrity_shared`](#q27_integrity_shared) | Shared integrity checks over the exchange graph: references, links, organ isolation, evidence and approvals. One row per finding. These are workflow and data-completeness checks, never medical judgements. $organ narrows to one program (null = every program); $active lists loop statuses still in play. | yes |
-| [`Q28_integrity_kidney`](#q28_integrity_kidney) | Kidney program completeness checks: sensitisation information, and the lab crossmatch on every link of loops in play. Workflow checks only; no clinical judgement. (A WITH follows each filtered MATCH: in FalkorDB a MATCH straight after a WHERE can drop that filter.) | yes |
-| [`Q29_integrity_liver`](#q29_integrity_liver) | Liver program completeness checks: liver profile, graft-size confirmation, and the evaluation and review statuses of families in loops in play. Workflow checks only; statuses are program configuration, not diagnoses. (A WITH follows each filtered MATCH: in FalkorDB a MATCH straight after a WHERE can drop that filter.) | yes |
+| [`Q28_integrity_kidney`](#q28_integrity_kidney) | Kidney program completeness checks: sensitisation information, and the lab crossmatch on every link of loops in play. Workflow checks only; no clinical judgement. A WITH follows each filtered MATCH, so its filter applies before the next MATCH. | yes |
+| [`Q29_integrity_liver`](#q29_integrity_liver) | Liver program completeness checks: liver profile, graft-size confirmation, and the evaluation and review statuses of families in loops in play. Workflow checks only; statuses are program configuration, not diagnoses. A WITH follows each filtered MATCH, so its filter applies before the next MATCH. | yes |
 | [`Q30_exchange_candidates`](#q30_exchange_candidates) | Possible donations to and from one pair inside its own program: the live CAN_GIVE_TO edges with their reasons. $organ is required and must equal the pair's organ, so a caller can never read across programs. | yes |
 | [`Q31_pair_link_counts`](#q31_pair_link_counts) | Live CAN_GIVE_TO links per pair, in each direction, inside one program ($organ; null = every program): how many patients a pair's donor could give to, and how many donors could give to its patient. | yes |
 | [`Q32_withdrawal_impact`](#q32_withdrawal_impact) | What breaks if a family withdraws: every live loop it belongs to, the other families in that loop, and whether the loop's stored 2-way fallback survives without it. Read-only. | yes |
-| [`Q33_reachable_within`](#q33_reachable_within) | Multi-hop reach: which waiting families of the same program a family's donor can reach in at most $hops donations (1 to 3) over live links, with the shortest route found to each. Depth is a parameter, so the same question can be asked at depth 1 and depth 3. FalkorDB doesn't take a parameter as a path bound, hence *1..3 plus the length filter. | yes |
+| [`Q33_reachable_within`](#q33_reachable_within) | Multi-hop reach: which waiting families of the same program a family's donor can reach in at most $hops donations (1 to 3) over live links, with the shortest route found to each. Depth is a parameter, so the same question can be asked at depth 1 and depth 3. The path bound is fixed at *1..3 and a length filter applies $hops. | yes |
 | [`Q34_connection_path`](#q34_connection_path) | How two families of the same program are connected: the shortest chain of compatibility links from one family's donor to the other family's patient (any link status; the caller reports failed links on the route). Read-only. | yes |
 | [`Q35_failure_memory`](#q35_failure_memory) | Failure memory around one family: every link the graph remembers as failed where the family is the donor side or the patient side, with the test that proved it. These links are never proposed again. Read-only. | yes |
 | [`Q36_resolve_ids`](#q36_resolve_ids) | Resolve ids against the graph before anything reasons about them: is each id a pair or a loop, which program is it in, and which hospitals does it involve (for access checks). An id that matches nothing comes back with kind null. | yes |
@@ -75,7 +75,7 @@ This page is generated from the files by `scripts/build-queries-doc.py`; the How
 | [`Q54_failure_memory_around`](#q54_failure_memory_around) | Failure memory the matching agent reads before it searches: every link the graph remembers as FAILED, only around $ids when given (null = the whole pool). Searches only walk live CAN_GIVE_TO links, so these are never proposed again, and a family whose earlier test failed gets a priority bonus. Read-only. | yes |
 | [`Q55_family_parts`](#q55_family_parts) | A family broken into its parts, for the explorer: the patient and the donor, the patient's antibodies (with strength) and the antigens each one reacts with, the donor's tissue antigens, their blood groups, the hospital, and a liver donor's profile. Whether the donor's blood group can give to their own patient comes from the ABO_OK edge. Antibodies are gathered first: aggregating them after several OPTIONAL MATCHes on other nodes dropped them. Read-only. | yes |
 | [`Q56_links_around`](#q56_links_around) | Live donation links out of a set of families (what their donors can give) and, when $to is given, only into that set: the explorer's hops. Hop 1 is the links out of and into one family; hop 2 and 3 follow the same edges one step further. Each link carries its chance and the reasons stored on it. Read-only. | yes |
-| [`Q57_loops_through`](#q57_loops_through) | Every 2-way and 3-way swap loop through one family over live links, whatever stage the other families are at: the explorer shows a swap closing back to the family at hop 2 (2-way) or hop 3 (3-way). Edge aliases are all referenced (FalkorDB otherwise only checks that some edge exists). Read-only. | yes |
+| [`Q57_loops_through`](#q57_loops_through) | Every 2-way and 3-way swap loop through one family over live links, whatever stage the other families are at: the explorer shows a swap closing back to the family at hop 2 (2-way) or hop 3 (3-way). Edge aliases are all referenced, so each loop is counted over its exact edges. Read-only. | yes |
 | [`Q58_why_no_link`](#q58_why_no_link) | Why one family's donor can't give to another family's patient, from the graph: the ABO_OK edge between their blood groups, the patient's antibodies (at or above $mfi) that react with an antigen the donor carries, a remembered FAILED link, the live CAN_GIVE_TO link if there is one, and, for liver, the donor's profile and the patient's weight. Antibodies are gathered before the other OPTIONAL MATCHes (aggregating them later dropped rows). Read-only. | yes |
 | [`Q59_match_ease`](#q59_match_ease) | How easy each waiting family is to place in a swap: PageRank over CAN_GIVE_TO. A link points from a family whose donor can give to a family whose patient can receive, so a family's score is high when many donors can reach its patient, and those donors are themselves easy to reach. Low scores are the hardest patients to match. Read-only. | yes |
 
@@ -175,7 +175,7 @@ RETURN count(e) AS edges
 
 ### Q03_virtual_crossmatch
 
-Read-only (`GRAPH.RO_QUERY`). File: [`backend/queries/Q03_virtual_crossmatch.cypher`](../backend/queries/Q03_virtual_crossmatch.cypher)
+Read-only (the engine refuses any write). File: [`backend/queries/Q03_virtual_crossmatch.cypher`](../backend/queries/Q03_virtual_crossmatch.cypher)
 
 ```cypher
 // Virtual crossmatch: donor antigen <- antibody <- patient, at or above the MFI threshold.
@@ -187,7 +187,7 @@ RETURN collect({antigen: h.name, mfi: k.mfi}) AS clashes, d.untyped_loci AS unty
 
 ### Q04_two_way_loops
 
-Read-only (`GRAPH.RO_QUERY`). File: [`backend/queries/Q04_two_way_loops.cypher`](../backend/queries/Q04_two_way_loops.cypher)
+Read-only (the engine refuses any write). File: [`backend/queries/Q04_two_way_loops.cypher`](../backend/queries/Q04_two_way_loops.cypher)
 
 ```cypher
 // All 2-way loops among available pairs. Both edge aliases are referenced (the graph engine
@@ -203,7 +203,7 @@ RETURN [a.pair_id, b.pair_id] AS pairs, [e1.p_success, e2.p_success] AS probs
 
 ### Q05_three_way_loops
 
-Read-only (`GRAPH.RO_QUERY`). File: [`backend/queries/Q05_three_way_loops.cypher`](../backend/queries/Q05_three_way_loops.cypher)
+Read-only (the engine refuses any write). File: [`backend/queries/Q05_three_way_loops.cypher`](../backend/queries/Q05_three_way_loops.cypher)
 
 ```cypher
 // All 3-way loops a -> b -> c -> a, each listed once (a has the smallest id). Every pair the same organ;
@@ -219,7 +219,7 @@ RETURN [a.pair_id, b.pair_id, c.pair_id] AS pairs, [e1.p_success, e2.p_success, 
 
 ### Q06_fallbacks_inside
 
-Read-only (`GRAPH.RO_QUERY`). File: [`backend/queries/Q06_fallbacks_inside.cypher`](../backend/queries/Q06_fallbacks_inside.cypher)
+Read-only (the engine refuses any write). File: [`backend/queries/Q06_fallbacks_inside.cypher`](../backend/queries/Q06_fallbacks_inside.cypher)
 
 ```cypher
 // For a 3-way loop, find a reverse edge that makes a 2-way loop inside it (a back-arc).
@@ -237,7 +237,7 @@ RETURN l AS loop,
 
 ### Q07_components
 
-Read-only (`GRAPH.RO_QUERY`). File: [`backend/queries/Q07_components.cypher`](../backend/queries/Q07_components.cypher)
+Read-only (the engine refuses any write). File: [`backend/queries/Q07_components.cypher`](../backend/queries/Q07_components.cypher)
 
 ```cypher
 // Weakly connected components of the compatibility graph: independent sub-problems.
@@ -315,7 +315,7 @@ RETURN released
 
 ### Q11_local_repair_candidates
 
-Read-only (`GRAPH.RO_QUERY`). File: [`backend/queries/Q11_local_repair_candidates.cypher`](../backend/queries/Q11_local_repair_candidates.cypher)
+Read-only (the engine refuses any write). File: [`backend/queries/Q11_local_repair_candidates.cypher`](../backend/queries/Q11_local_repair_candidates.cypher)
 
 ```cypher
 // Local repair: only loops that pass through a released pair. A 3-way loop through a
@@ -334,7 +334,7 @@ RETURN [a.pair_id, b.pair_id] AS pairs, [e1.p_success, e2.p_success] AS probs
 
 ### Q12_fallbacks_for
 
-Read-only (`GRAPH.RO_QUERY`). File: [`backend/queries/Q12_fallbacks_for.cypher`](../backend/queries/Q12_fallbacks_for.cypher)
+Read-only (the engine refuses any write). File: [`backend/queries/Q12_fallbacks_for.cypher`](../backend/queries/Q12_fallbacks_for.cypher)
 
 ```cypher
 // Stored fallbacks of a broken loop that are still usable: every link live, every pair free.
@@ -353,7 +353,7 @@ RETURN fb.loop_id AS loop_id, [q IN ps | q.pair_id] AS pairs, round(p * 100) / 1
 
 ### Q13_explain_loop
 
-Read-only (`GRAPH.RO_QUERY`). File: [`backend/queries/Q13_explain_loop.cypher`](../backend/queries/Q13_explain_loop.cypher)
+Read-only (the engine refuses any write). File: [`backend/queries/Q13_explain_loop.cypher`](../backend/queries/Q13_explain_loop.cypher)
 
 ```cypher
 // Explain a loop link by link. Every reason is read from the edge, not written by AI.
@@ -376,7 +376,7 @@ ORDER BY pos
 
 ### Q14_decision_trail
 
-Read-only (`GRAPH.RO_QUERY`). File: [`backend/queries/Q14_decision_trail.cypher`](../backend/queries/Q14_decision_trail.cypher)
+Read-only (the engine refuses any write). File: [`backend/queries/Q14_decision_trail.cypher`](../backend/queries/Q14_decision_trail.cypher)
 
 ```cypher
 // Decision memory: what was decided, by whom, approved by whom, based on which facts.
@@ -391,7 +391,7 @@ ORDER BY at DESC
 
 ### Q15_loop_committee_readiness
 
-Read-only (`GRAPH.RO_QUERY`). File: [`backend/queries/Q15_loop_committee_readiness.cypher`](../backend/queries/Q15_loop_committee_readiness.cypher)
+Read-only (the engine refuses any write). File: [`backend/queries/Q15_loop_committee_readiness.cypher`](../backend/queries/Q15_loop_committee_readiness.cypher)
 
 ```cypher
 // Exchange side of committee readiness: approval state and due date per pair in a loop.
@@ -405,7 +405,7 @@ ORDER BY r.pos
 
 ### Q15b_documents
 
-Read-only (`GRAPH.RO_QUERY`). File: [`backend/queries/Q15b_documents.cypher`](../backend/queries/Q15b_documents.cypher)
+Read-only (the engine refuses any write). File: [`backend/queries/Q15b_documents.cypher`](../backend/queries/Q15b_documents.cypher)
 
 ```cypher
 // Hospital graph: documents for one pair (private; never copied to the exchange).
@@ -415,7 +415,7 @@ RETURN d.type AS type, d.status AS status ORDER BY type
 
 ### Q16_family_status
 
-Read-only (`GRAPH.RO_QUERY`). File: [`backend/queries/Q16_family_status.cypher`](../backend/queries/Q16_family_status.cypher)
+Read-only (the engine refuses any write). File: [`backend/queries/Q16_family_status.cypher`](../backend/queries/Q16_family_status.cypher)
 
 ```cypher
 // One family's own case. Returns only this pair's facts, never another family's.
@@ -450,7 +450,7 @@ RETURN fails, count(a) AS pairs_adjusted
 
 ### Q18_events_since
 
-Read-only (`GRAPH.RO_QUERY`). File: [`backend/queries/Q18_events_since.cypher`](../backend/queries/Q18_events_since.cypher)
+Read-only (the engine refuses any write). File: [`backend/queries/Q18_events_since.cypher`](../backend/queries/Q18_events_since.cypher)
 
 ```cypher
 // The "What the agents are doing" feed.
@@ -461,7 +461,7 @@ ORDER BY e.seq LIMIT 200
 
 ### Q19_bridge_pairs
 
-Read-only (`GRAPH.RO_QUERY`). File: [`backend/queries/Q19_bridge_pairs.cypher`](../backend/queries/Q19_bridge_pairs.cypher)
+Read-only (the engine refuses any write). File: [`backend/queries/Q19_bridge_pairs.cypher`](../backend/queries/Q19_bridge_pairs.cypher)
 
 ```cypher
 // Pairs whose withdrawal would break the most loops (betweenness centrality).
@@ -472,7 +472,7 @@ RETURN node.pair_id AS pair_id, score ORDER BY score DESC LIMIT $limit
 
 ### Q20_pool_summary
 
-Read-only (`GRAPH.RO_QUERY`). File: [`backend/queries/Q20_pool_summary.cypher`](../backend/queries/Q20_pool_summary.cypher)
+Read-only (the engine refuses any write). File: [`backend/queries/Q20_pool_summary.cypher`](../backend/queries/Q20_pool_summary.cypher)
 
 ```cypher
 // Stat tiles for the live pool, overall and per organ.
@@ -505,7 +505,7 @@ MATCH (a:Pair)-[:HAS_DONOR]->(d:Donor)-[:HAS_ABO]->(dg:BloodGroup)-[:ABO_OK]->(p
 WHERE (a = n OR b = n) AND a <> b AND a.organ = 'liver' AND b.organ = 'liver'
   AND a.status IN ['waiting','offered','testing','locked'] AND b.status IN ['waiting','offered','testing','locked']
   AND NOT (a)-[:FAILED]->(b)
-// This WITH is required: in FalkorDB a MATCH straight after a pattern predicate loses its new variable.
+// This WITH keeps the new variable in scope after the pattern predicate.
 WITH a, b, d, r, dg, pg
 MATCH (d)-[:HAS_LIVER]->(lv:LiverProfile)
 WHERE coalesce(lv.anatomy_review, 'UNKNOWN') <> 'INELIGIBLE' AND coalesce(lv.donor_evaluation, 'UNKNOWN') <> 'INELIGIBLE'
@@ -562,7 +562,7 @@ RETURN count(e) AS edges
 
 ### Q24_loop_links
 
-Read-only (`GRAPH.RO_QUERY`). File: [`backend/queries/Q24_loop_links.cypher`](../backend/queries/Q24_loop_links.cypher)
+Read-only (the engine refuses any write). File: [`backend/queries/Q24_loop_links.cypher`](../backend/queries/Q24_loop_links.cypher)
 
 ```cypher
 // Every donation link of the given loops, in order, with the facts the map shows when a link is
@@ -585,7 +585,7 @@ ORDER BY loop_id, pos
 
 ### Q25_program_pairs
 
-Read-only (`GRAPH.RO_QUERY`). File: [`backend/queries/Q25_program_pairs.cypher`](../backend/queries/Q25_program_pairs.cypher)
+Read-only (the engine refuses any write). File: [`backend/queries/Q25_program_pairs.cypher`](../backend/queries/Q25_program_pairs.cypher)
 
 ```cypher
 // Shared exchange facts for every pair in one program ($organ = 'kidney' or 'liver'; null = every program), for the
@@ -598,7 +598,7 @@ MATCH (p)-[:HAS_DONOR]->(d:Donor), (p)-[:HAS_PATIENT]->(r:Patient)
 OPTIONAL MATCH (d)-[:HAS_LIVER]->(lv:LiverProfile)
 OPTIONAL MATCH (p)-[:IN_LOOP]->(l:Loop) WHERE l.status IN $active
 WITH p, h, d, r, lv, head(collect(l.loop_id)) AS loop_id
-// Live link counts come from Q31_pair_link_counts: FalkorDB mis-counted them when chained here.
+// Live link counts come from Q31_pair_link_counts, not from this query.
 OPTIONAL MATCH (x:Crossmatch)-[:PATIENT_OF]->(p)
 WITH p, h, d, r, lv, loop_id, collect(x.result) AS tests
 RETURN p.pair_id AS pair_id, p.organ AS organ, h.code AS code, h.city AS city, p.status AS status,
@@ -614,7 +614,7 @@ ORDER BY pair_id
 
 ### Q26_loop_evidence
 
-Read-only (`GRAPH.RO_QUERY`). File: [`backend/queries/Q26_loop_evidence.cypher`](../backend/queries/Q26_loop_evidence.cypher)
+Read-only (the engine refuses any write). File: [`backend/queries/Q26_loop_evidence.cypher`](../backend/queries/Q26_loop_evidence.cypher)
 
 ```cypher
 // Evidence for every link of one loop: the facts written on the CAN_GIVE_TO edge, the pre-surgery test on that
@@ -642,7 +642,7 @@ ORDER BY pos
 
 ### Q27_integrity_shared
 
-Read-only (`GRAPH.RO_QUERY`). File: [`backend/queries/Q27_integrity_shared.cypher`](../backend/queries/Q27_integrity_shared.cypher)
+Read-only (the engine refuses any write). File: [`backend/queries/Q27_integrity_shared.cypher`](../backend/queries/Q27_integrity_shared.cypher)
 
 ```cypher
 // Shared integrity checks over the exchange graph: references, links, organ isolation, evidence and approvals.
@@ -696,12 +696,12 @@ RETURN 'awaiting_human_review' AS check, 'info' AS severity, l.loop_id AS ref, l
 
 ### Q28_integrity_kidney
 
-Read-only (`GRAPH.RO_QUERY`). File: [`backend/queries/Q28_integrity_kidney.cypher`](../backend/queries/Q28_integrity_kidney.cypher)
+Read-only (the engine refuses any write). File: [`backend/queries/Q28_integrity_kidney.cypher`](../backend/queries/Q28_integrity_kidney.cypher)
 
 ```cypher
 // Kidney program completeness checks: sensitisation information, and the lab crossmatch on every link of loops in
-// play. Workflow checks only; no clinical judgement. (A WITH follows each filtered MATCH: in FalkorDB a MATCH
-// straight after a WHERE can drop that filter.)
+// play. Workflow checks only; no clinical judgement. A WITH follows each filtered MATCH, so its filter applies
+// before the next MATCH.
 MATCH (p:Pair {organ: 'kidney'})-[:HAS_PATIENT]->(r:Patient) WHERE r.cpra IS NULL
 RETURN 'missing_sensitisation' AS check, 'warn' AS severity, p.pair_id AS ref, 'kidney' AS organ,
        'Patient has no cPRA recorded' AS detail
@@ -728,12 +728,12 @@ RETURN CASE WHEN l.status IN ['committee', 'locked'] THEN 'missing_crossmatch' E
 
 ### Q29_integrity_liver
 
-Read-only (`GRAPH.RO_QUERY`). File: [`backend/queries/Q29_integrity_liver.cypher`](../backend/queries/Q29_integrity_liver.cypher)
+Read-only (the engine refuses any write). File: [`backend/queries/Q29_integrity_liver.cypher`](../backend/queries/Q29_integrity_liver.cypher)
 
 ```cypher
 // Liver program completeness checks: liver profile, graft-size confirmation, and the evaluation and review statuses
 // of families in loops in play. Workflow checks only; statuses are program configuration, not diagnoses.
-// (A WITH follows each filtered MATCH: in FalkorDB a MATCH straight after a WHERE can drop that filter.)
+// A WITH follows each filtered MATCH, so its filter applies before the next MATCH.
 MATCH (p:Pair {organ: 'liver'})-[:HAS_DONOR]->(d:Donor) WHERE NOT (d)-[:HAS_LIVER]->(:LiverProfile)
 RETURN 'missing_liver_profile' AS check, 'error' AS severity, p.pair_id AS ref, 'liver' AS organ,
        'Liver donor has no liver profile in the shared pool' AS detail
@@ -762,7 +762,7 @@ RETURN 'recipient_review_open' AS check, 'warn' AS severity, l.loop_id AS ref, '
 
 ### Q30_exchange_candidates
 
-Read-only (`GRAPH.RO_QUERY`). File: [`backend/queries/Q30_exchange_candidates.cypher`](../backend/queries/Q30_exchange_candidates.cypher)
+Read-only (the engine refuses any write). File: [`backend/queries/Q30_exchange_candidates.cypher`](../backend/queries/Q30_exchange_candidates.cypher)
 
 ```cypher
 // Possible donations to and from one pair inside its own program: the live CAN_GIVE_TO edges with their reasons.
@@ -777,7 +777,7 @@ RETURN p.pair_id AS pair_id, p.organ AS organ, gives,
 
 ### Q31_pair_link_counts
 
-Read-only (`GRAPH.RO_QUERY`). File: [`backend/queries/Q31_pair_link_counts.cypher`](../backend/queries/Q31_pair_link_counts.cypher)
+Read-only (the engine refuses any write). File: [`backend/queries/Q31_pair_link_counts.cypher`](../backend/queries/Q31_pair_link_counts.cypher)
 
 ```cypher
 // Live CAN_GIVE_TO links per pair, in each direction, inside one program ($organ; null = every program):
@@ -793,7 +793,7 @@ RETURN p.pair_id AS pair_id, 'receives_from' AS dir, count(DISTINCT s) AS n
 
 ### Q32_withdrawal_impact
 
-Read-only (`GRAPH.RO_QUERY`). File: [`backend/queries/Q32_withdrawal_impact.cypher`](../backend/queries/Q32_withdrawal_impact.cypher)
+Read-only (the engine refuses any write). File: [`backend/queries/Q32_withdrawal_impact.cypher`](../backend/queries/Q32_withdrawal_impact.cypher)
 
 ```cypher
 // What breaks if a family withdraws: every live loop it belongs to, the other families in that loop, and whether the
@@ -813,12 +813,12 @@ RETURN l.loop_id AS loop_id, l.organ AS organ, l.kind AS kind, l.status AS statu
 
 ### Q33_reachable_within
 
-Read-only (`GRAPH.RO_QUERY`). File: [`backend/queries/Q33_reachable_within.cypher`](../backend/queries/Q33_reachable_within.cypher)
+Read-only (the engine refuses any write). File: [`backend/queries/Q33_reachable_within.cypher`](../backend/queries/Q33_reachable_within.cypher)
 
 ```cypher
 // Multi-hop reach: which waiting families of the same program a family's donor can reach in at most $hops donations
 // (1 to 3) over live links, with the shortest route found to each. Depth is a parameter, so the same question can be
-// asked at depth 1 and depth 3. FalkorDB doesn't take a parameter as a path bound, hence *1..3 plus the length filter.
+// asked at depth 1 and depth 3. The path bound is fixed at *1..3 and a length filter applies $hops.
 MATCH (a:Pair {pair_id: $pair_id})
 MATCH path = (a)-[:CAN_GIVE_TO*1..3]->(b:Pair)
 WHERE length(path) <= $hops AND b <> a AND b.status = 'waiting' AND b.organ = a.organ
@@ -832,7 +832,7 @@ LIMIT $limit
 
 ### Q34_connection_path
 
-Read-only (`GRAPH.RO_QUERY`). File: [`backend/queries/Q34_connection_path.cypher`](../backend/queries/Q34_connection_path.cypher)
+Read-only (the engine refuses any write). File: [`backend/queries/Q34_connection_path.cypher`](../backend/queries/Q34_connection_path.cypher)
 
 ```cypher
 // How two families of the same program are connected: the shortest chain of compatibility links from one family's
@@ -844,7 +844,7 @@ RETURN [n IN nodes(shortestPath((a)-[:CAN_GIVE_TO*1..6]->(b))) | n.pair_id] AS r
 
 ### Q35_failure_memory
 
-Read-only (`GRAPH.RO_QUERY`). File: [`backend/queries/Q35_failure_memory.cypher`](../backend/queries/Q35_failure_memory.cypher)
+Read-only (the engine refuses any write). File: [`backend/queries/Q35_failure_memory.cypher`](../backend/queries/Q35_failure_memory.cypher)
 
 ```cypher
 // Failure memory around one family: every link the graph remembers as failed where the family is the donor side or
@@ -859,7 +859,7 @@ ORDER BY at DESC
 
 ### Q36_resolve_ids
 
-Read-only (`GRAPH.RO_QUERY`). File: [`backend/queries/Q36_resolve_ids.cypher`](../backend/queries/Q36_resolve_ids.cypher)
+Read-only (the engine refuses any write). File: [`backend/queries/Q36_resolve_ids.cypher`](../backend/queries/Q36_resolve_ids.cypher)
 
 ```cypher
 // Resolve ids against the graph before anything reasons about them: is each id a pair or a loop, which program is it
@@ -898,7 +898,7 @@ RETURN q.question_id AS question_id
 
 ### Q38_recall
 
-Read-only (`GRAPH.RO_QUERY`). File: [`backend/queries/Q38_recall.cypher`](../backend/queries/Q38_recall.cypher)
+Read-only (the engine refuses any write). File: [`backend/queries/Q38_recall.cypher`](../backend/queries/Q38_recall.cypher)
 
 ```cypher
 // Agent memory, read side: earlier answered questions about any of these pairs or loops, newest first, with when
@@ -914,7 +914,7 @@ LIMIT $limit
 
 ### Q39_recent_questions
 
-Read-only (`GRAPH.RO_QUERY`). File: [`backend/queries/Q39_recent_questions.cypher`](../backend/queries/Q39_recent_questions.cypher)
+Read-only (the engine refuses any write). File: [`backend/queries/Q39_recent_questions.cypher`](../backend/queries/Q39_recent_questions.cypher)
 
 ```cypher
 // Agent memory across sessions: the most recent answered questions, for the Ask screen's history. Read-only.
@@ -929,7 +929,7 @@ LIMIT $limit
 
 ### Q40_persona_readings
 
-Read-only (`GRAPH.RO_QUERY`). File: [`backend/queries/Q40_persona_readings.cypher`](../backend/queries/Q40_persona_readings.cypher)
+Read-only (the engine refuses any write). File: [`backend/queries/Q40_persona_readings.cypher`](../backend/queries/Q40_persona_readings.cypher)
 
 ```cypher
 // Demo patients, hospital graph: one patient's readings of one measure (eGFR or MELD), oldest first. The clinical
@@ -955,7 +955,7 @@ RETURN r.result_id AS result_id
 
 ### Q42_current_facts
 
-Read-only (`GRAPH.RO_QUERY`). File: [`backend/queries/Q42_current_facts.cypher`](../backend/queries/Q42_current_facts.cypher)
+Read-only (the engine refuses any write). File: [`backend/queries/Q42_current_facts.cypher`](../backend/queries/Q42_current_facts.cypher)
 
 ```cypher
 // Agent memory, semantic, persona graph: what the agents currently believe about this person. Each fact keeps the
@@ -969,7 +969,7 @@ ORDER BY key
 
 ### Q43_findings
 
-Read-only (`GRAPH.RO_QUERY`). File: [`backend/queries/Q43_findings.cypher`](../backend/queries/Q43_findings.cypher)
+Read-only (the engine refuses any write). File: [`backend/queries/Q43_findings.cypher`](../backend/queries/Q43_findings.cypher)
 
 ```cypher
 // Agent memory, episodic, persona graph: what the health watch noticed, newest first, with the readings each
@@ -989,7 +989,7 @@ LIMIT $limit
 
 ### Q44_playbook
 
-Read-only (`GRAPH.RO_QUERY`). File: [`backend/queries/Q44_playbook.cypher`](../backend/queries/Q44_playbook.cypher)
+Read-only (the engine refuses any write). File: [`backend/queries/Q44_playbook.cypher`](../backend/queries/Q44_playbook.cypher)
 
 ```cypher
 // Agent memory, procedural, persona graph: the steps the agents follow when this person enters a stage, in order.
@@ -1039,7 +1039,7 @@ RETURN f.fact_id AS fact_id
 
 ### Q47_sessions
 
-Read-only (`GRAPH.RO_QUERY`). File: [`backend/queries/Q47_sessions.cypher`](../backend/queries/Q47_sessions.cypher)
+Read-only (the engine refuses any write). File: [`backend/queries/Q47_sessions.cypher`](../backend/queries/Q47_sessions.cypher)
 
 ```cypher
 // Agent memory, persona graph: earlier visits to this person's page, newest first, so a new session can say what
@@ -1052,7 +1052,7 @@ LIMIT $limit
 
 ### Q48_pair_handoffs
 
-Read-only (`GRAPH.RO_QUERY`). File: [`backend/queries/Q48_pair_handoffs.cypher`](../backend/queries/Q48_pair_handoffs.cypher)
+Read-only (the engine refuses any write). File: [`backend/queries/Q48_pair_handoffs.cypher`](../backend/queries/Q48_pair_handoffs.cypher)
 
 ```cypher
 // Exchange graph: the hand-offs about one pair (Task nodes ASSIGNED_TO an agent and ABOUT the pair), newest
@@ -1067,7 +1067,7 @@ ORDER BY at DESC, task_id
 
 ### Q49_appointments
 
-Read-only (`GRAPH.RO_QUERY`). File: [`backend/queries/Q49_appointments.cypher`](../backend/queries/Q49_appointments.cypher)
+Read-only (the engine refuses any write). File: [`backend/queries/Q49_appointments.cypher`](../backend/queries/Q49_appointments.cypher)
 
 ```cypher
 // Demo patients, hospital graph: one patient's appointments (past visits, and tentative ones the scheduler held),
@@ -1094,7 +1094,7 @@ RETURN s.search_id AS search_id
 
 ### Q51_searches
 
-Read-only (`GRAPH.RO_QUERY`). File: [`backend/queries/Q51_searches.cypher`](../backend/queries/Q51_searches.cypher)
+Read-only (the engine refuses any write). File: [`backend/queries/Q51_searches.cypher`](../backend/queries/Q51_searches.cypher)
 
 ```cypher
 // Agent memory, persona graph: every swap search for this patient, newest first. Read-only.
@@ -1107,7 +1107,7 @@ LIMIT $limit
 
 ### Q52_conversation
 
-Read-only (`GRAPH.RO_QUERY`). File: [`backend/queries/Q52_conversation.cypher`](../backend/queries/Q52_conversation.cypher)
+Read-only (the engine refuses any write). File: [`backend/queries/Q52_conversation.cypher`](../backend/queries/Q52_conversation.cypher)
 
 ```cypher
 // Agent memory, persona graph: the ongoing conversation about this patient (Ask KindRed on the patient's page), in
@@ -1132,7 +1132,7 @@ RETURN m.message_id AS message_id
 
 ### Q54_failure_memory_around
 
-Read-only (`GRAPH.RO_QUERY`). File: [`backend/queries/Q54_failure_memory_around.cypher`](../backend/queries/Q54_failure_memory_around.cypher)
+Read-only (the engine refuses any write). File: [`backend/queries/Q54_failure_memory_around.cypher`](../backend/queries/Q54_failure_memory_around.cypher)
 
 ```cypher
 // Failure memory the matching agent reads before it searches: every link the graph remembers as FAILED, only around
@@ -1146,7 +1146,7 @@ ORDER BY at DESC
 
 ### Q55_family_parts
 
-Read-only (`GRAPH.RO_QUERY`). File: [`backend/queries/Q55_family_parts.cypher`](../backend/queries/Q55_family_parts.cypher)
+Read-only (the engine refuses any write). File: [`backend/queries/Q55_family_parts.cypher`](../backend/queries/Q55_family_parts.cypher)
 
 ```cypher
 // A family broken into its parts, for the explorer: the patient and the donor, the patient's antibodies (with strength)
@@ -1172,7 +1172,7 @@ RETURN p.pair_id AS pair_id, p.organ AS organ, p.status AS status, p.approval_st
 
 ### Q56_links_around
 
-Read-only (`GRAPH.RO_QUERY`). File: [`backend/queries/Q56_links_around.cypher`](../backend/queries/Q56_links_around.cypher)
+Read-only (the engine refuses any write). File: [`backend/queries/Q56_links_around.cypher`](../backend/queries/Q56_links_around.cypher)
 
 ```cypher
 // Live donation links out of a set of families (what their donors can give) and, when $to is given, only into that
@@ -1188,12 +1188,12 @@ LIMIT $limit
 
 ### Q57_loops_through
 
-Read-only (`GRAPH.RO_QUERY`). File: [`backend/queries/Q57_loops_through.cypher`](../backend/queries/Q57_loops_through.cypher)
+Read-only (the engine refuses any write). File: [`backend/queries/Q57_loops_through.cypher`](../backend/queries/Q57_loops_through.cypher)
 
 ```cypher
 // Every 2-way and 3-way swap loop through one family over live links, whatever stage the other families are at: the
-// explorer shows a swap closing back to the family at hop 2 (2-way) or hop 3 (3-way). Edge aliases are all referenced
-// (FalkorDB otherwise only checks that some edge exists). Read-only.
+// explorer shows a swap closing back to the family at hop 2 (2-way) or hop 3 (3-way). Edge aliases are all referenced,
+// so each loop is counted over its exact edges. Read-only.
 MATCH (c:Pair {pair_id: $pair_id})-[e1:CAN_GIVE_TO]->(b:Pair)-[e2:CAN_GIVE_TO]->(c)
 WHERE e1.status = 'live' AND e2.status = 'live'
 RETURN [c.pair_id, b.pair_id] AS pairs, [e1.p_success, e2.p_success] AS probs
@@ -1205,7 +1205,7 @@ RETURN [c.pair_id, b.pair_id, x.pair_id] AS pairs, [e1.p_success, e2.p_success, 
 
 ### Q58_why_no_link
 
-Read-only (`GRAPH.RO_QUERY`). File: [`backend/queries/Q58_why_no_link.cypher`](../backend/queries/Q58_why_no_link.cypher)
+Read-only (the engine refuses any write). File: [`backend/queries/Q58_why_no_link.cypher`](../backend/queries/Q58_why_no_link.cypher)
 
 ```cypher
 // Why one family's donor can't give to another family's patient, from the graph: the ABO_OK edge between their blood
@@ -1230,7 +1230,7 @@ RETURN a.organ AS donor_organ, b.organ AS patient_organ, b.status AS patient_sta
 
 ### Q59_match_ease
 
-Read-only (`GRAPH.RO_QUERY`). File: [`backend/queries/Q59_match_ease.cypher`](../backend/queries/Q59_match_ease.cypher)
+Read-only (the engine refuses any write). File: [`backend/queries/Q59_match_ease.cypher`](../backend/queries/Q59_match_ease.cypher)
 
 ```cypher
 // How easy each waiting family is to place in a swap: PageRank over CAN_GIVE_TO. A link points from a family whose
