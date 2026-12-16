@@ -72,7 +72,7 @@ the whole chain breaks, and a coordinator starts again by phone, while each hosp
 
 ## Built on AWS
 
-![One serverless stack on AWS](screenshots/00-aws-architecture.jpg)
+![One serverless, event-driven stack on AWS](screenshots/00-aws-architecture-event-driven.jpg)
 
 ```
 Browser ──► Amazon CloudFront ──┬── /*      ──► Amazon S3 (the web app, a static Next.js export)
@@ -84,6 +84,12 @@ Browser ──► Amazon CloudFront ──┬── /*      ──► Amazon S3 
            (every graph, saved as           (reads walkthroughs            (walkthroughs and family
             snapshots + changes)              aloud)                         messages, Indian languages)
 Amazon EventBridge Scheduler ──(every minute)──► the same Lambda: the agents' background watch
+
+The agents ──► Amazon EventBridge bus ──┬── LabTestFailed ──► AWS Step Functions: the repair workflow
+               (archive: every event,   │       waits for a person, escalates after 24 h,
+                90 days)                │       then locks the decision in Amazon S3 (Object Lock, 365 days)
+                                        └── SwapLocked ─────► the same Lambda: the locked swap's record to Amazon S3
+Amazon CloudWatch dashboard: requests, errors, DynamoDB write conflicts blocked, workflows, events, records
 ```
 
 ### Build summary: the AWS services we use, and why
@@ -95,14 +101,17 @@ Amazon EventBridge Scheduler ──(every minute)──► the same Lambda: the 
 | **Amazon DynamoDB** (on-demand) | Stores every graph: the shared exchange, one private graph per hospital, one memory graph per patient, and each visitor's private copy | Pay per request, nothing to provision. Each graph is a compressed snapshot plus one small change record per write, so a Lambda instance catches up by reading only the changes it hasn't seen. Optimistic version checks keep concurrent agents from losing writes. |
 | **DynamoDB TTL** | Expires visitors' private copies, locks and counters | Clean-up for free, with no cron job. |
 | **Amazon S3** | Hosts the web app; caches spoken audio and translations | Static hosting with no web server; cached audio means a walkthrough is never paid for twice. A lifecycle rule expires the cache after 30 days. |
+| **Amazon S3** (Object Lock) | The swap records bucket: every repair decision and every swap locked for surgery, as one JSON record with its SHA-256 checksum, listed on the swap page | Governance-mode Object Lock and versioning: no record can be changed or deleted for 365 days, so an Authorisation Committee reads exactly what the coordinator saw. Records hold de-identified exchange data only. |
 | **Amazon CloudFront** + **CloudFront Functions** | HTTPS and CDN for the whole site; routes `/api/*` to Lambda and everything else to S3; page routing and old-link redirects | One domain for the app and the API (no CORS), fast pages across India, and the S3 bucket stays private behind Origin Access Control. |
 | **Amazon EventBridge Scheduler** | Wakes the agents' background watch every minute | The agents keep working when nobody has the site open. The sweep exits early after 20 idle minutes, so an unused demo costs nothing. |
+| **Amazon EventBridge** (event bus, rules, archive) | The `kindred` bus: the agents announce what happened to a swap (`LabTestFailed`, `RepairDecided`, `SwapLocked`, ...). One rule starts the repair workflow; another writes a locked swap's record. The archive keeps every event 90 days | The agents never call each other or other services: they only say what happened, and rules decide who acts on it. Adding a consumer (SMS to families, say) needs no change to the agents, and any day's events can be replayed for an audit. |
+| **AWS Step Functions** | `kindred-swap-repair`: when a lab test breaks a swap, the workflow waits for the coordinator to approve or decline the repair (a callback token), escalates if nobody decides within 24 hours, then writes the record and announces it | A repair is a long-running process with a person in it. The workflow makes sure no broken swap is forgotten, and every execution can be inspected in the console. The graph stays the source of truth: the workflow never decides anything. |
 | **Amazon Polly** | Reads family walkthroughs aloud (English and Hindi) | Families who can't read comfortably can listen. |
 | **Amazon Translate** | Translates walkthroughs and family messages into 10 Indian languages | India's families don't all read English. |
 | **Amazon ECR** | Stores the API's container image | Lambda pulls the image from here; a lifecycle rule keeps only the last two. |
-| **AWS IAM** | One least-privilege role for the function, one for the scheduler | The function reaches DynamoDB, S3, Polly and Translate with its role: no keys in code or config. |
+| **AWS IAM** | One least-privilege role each for the function, the scheduler, the repair workflow and the event rules | Every service reaches only what it needs (the function: DynamoDB, S3, Polly, Translate, the event bus and workflow callbacks), with no keys in code or config. |
 | **AWS Systems Manager Parameter Store** | The CloudFront-to-Lambda secret header and other config, as SecureStrings | Secrets stay out of the repo. |
-| **Amazon CloudWatch Logs** | The function's logs, kept 3 days | Debugging the live demo. |
+| **Amazon CloudWatch** (Logs and dashboard) | The function's logs, kept 3 days, and the `kindred` dashboard: requests and errors, response times, DynamoDB writes refused because another agent saved first, repair workflows, events and records | Debugging the live demo, and live proof that concurrent agents never overwrite each other (DynamoDB's `ConditionalCheckFailedRequests`). |
 | **AWS Budgets** | A monthly budget alarm on the account | A guard against surprise costs. |
 
 ### In the AWS console
@@ -123,10 +132,19 @@ The live deployment in our account, region ap-south-1 (Mumbai):
 ### AWS Free Tier
 
 The prototype is built and deployed on the AWS Free Tier. Nothing runs all the time: there is no EC2, RDS, NAT gateway or
-load balancer. Lambda, DynamoDB, CloudFront, EventBridge Scheduler and CloudWatch stay within their free allowances at
-demo traffic; S3, ECR, Polly and Translate within their 12-month free tiers. In code, every Polly and Translate call
+load balancer. Lambda, DynamoDB, CloudFront, EventBridge, Step Functions and CloudWatch stay within their free allowances
+at demo traffic; S3, ECR, Polly and Translate within their 12-month free tiers. In code, every Polly and Translate call
 counts against a daily ceiling (`KINDRED_AI_DAILY_USD`); past it, the app falls back to English text and the browser's
 own voice until the next day. Lambda is capped at 25 concurrent copies.
+
+### Event-driven repair: EventBridge, Step Functions and S3 records
+
+The agents announce what happens to a swap on an **Amazon EventBridge** bus, and AWS routes it. A failed lab test starts
+an **AWS Step Functions** workflow that waits for the exchange coordinator to approve or decline the repair (a callback
+token on the repair task). It escalates if nobody decides within 24 hours, then writes the swap's record to **Amazon S3**
+under Object Lock, so it can't be changed or deleted for 365 days. A swap booked for surgery gets its record the same
+way. The swap page lists its records, and the bus's archive keeps every event for 90 days. Details:
+[deploy/aws/README.md](deploy/aws/README.md).
 
 ### The graph, without a graph database
 
@@ -184,7 +202,7 @@ docker compose up --build -d          # http://localhost:3001
 Deploy to your own AWS account with the AWS CLI and Docker (idempotent; run again to update):
 
 ```bash
-bash deploy/aws/deploy.sh all          # DynamoDB, S3, IAM, ECR, Lambda, CloudFront, Scheduler, Budget, demo data
+bash deploy/aws/deploy.sh all          # DynamoDB, S3, IAM, ECR, Lambda, EventBridge, Step Functions, CloudFront, Scheduler, dashboard, Budget, demo data
 bash deploy/aws/deploy.sh web          # rebuild and upload only the web app
 bash deploy/aws/deploy.sh config       # update only the function's settings
 ```

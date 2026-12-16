@@ -104,7 +104,7 @@ never allocates anything.
 
 ## 4. Why AWS
 
-KindRed runs as **one serverless stack on AWS** in ap-south-1 (Mumbai). Three AWS choices shape the product:
+KindRed runs as **one serverless, event-driven stack on AWS** in ap-south-1 (Mumbai). Four AWS choices shape the product:
 
 - **Patient data stays in India.** Every graph is stored and processed in the Mumbai region. For health data about
   Indian families, that matters more than speed.
@@ -115,6 +115,12 @@ KindRed runs as **one serverless stack on AWS** in ap-south-1 (Mumbai). Three AW
 - **Amazon Polly and Amazon Translate reach families who don't read English.** A family hears their own case in Hindi,
   or reads it in 10 Indian languages. Every call has a daily spending cap, and the results are cached in Amazon S3, so
   no walkthrough is paid for twice.
+- **No broken swap is forgotten, and no decision can be rewritten.** The agents announce what happens to a swap on an
+  **Amazon EventBridge** bus. A failed lab test starts an **AWS Step Functions** workflow that waits for the coordinator
+  to approve or decline the repair, and escalates if nobody decides within 24 hours. The decision is then written to
+  **Amazon S3** with Object Lock: for 365 days nobody, us included, can change or delete it, so the Authorisation
+  Committee reads exactly what the coordinator saw. A **CloudWatch** dashboard shows the stack live, including every
+  write DynamoDB refused because another agent saved first.
 
 Around them: **AWS Lambda** runs the API and all ten agents, at zero cost while idle. **Amazon EventBridge Scheduler**
 wakes the agents every minute, so swaps keep moving when nobody has the site open. **Amazon CloudFront** serves the app
@@ -126,7 +132,7 @@ Ask KindRed's language model (gpt-oss-120b) is called through the **Amazon Bedro
 plan account can't call Bedrock models yet, so the live demo runs the same model through Groq's free tier. One setting
 moves it to Bedrock.
 
-![One serverless stack on AWS](https://raw.githubusercontent.com/afreenorbit/kindred-aws-techfest/main/screenshots/00-aws-architecture.jpg)
+![One serverless, event-driven stack on AWS](https://raw.githubusercontent.com/afreenorbit/kindred-aws-techfest/main/screenshots/00-aws-architecture-event-driven.jpg)
 
 ## 5. Impact
 
