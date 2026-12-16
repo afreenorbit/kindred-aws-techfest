@@ -104,16 +104,27 @@ never allocates anything.
 
 ## 4. Why AWS
 
-KindRed runs as **one serverless stack on AWS** in ap-south-1 (Mumbai), close to Indian hospitals:
+KindRed runs as **one serverless stack on AWS** in ap-south-1 (Mumbai). Three AWS choices shape the product:
 
-- **AWS Lambda** runs the API and all ten agents. It costs nothing while idle and scales out when traffic arrives.
-- **Amazon DynamoDB** stores every graph (the shared exchange, one private graph per hospital, one memory graph per
-  patient).
-- **Amazon CloudFront** and **Amazon S3** serve the web app and API from one domain.
-- **Amazon EventBridge Scheduler** wakes the agents every minute, so they keep working when nobody has the site open.
-- **Amazon Polly** and **Amazon Translate** make the family view usable for families who don't read English.
+- **Patient data stays in India.** Every graph is stored and processed in the Mumbai region. For health data about
+  Indian families, that matters more than speed.
+- **Amazon DynamoDB lets ten agents share one graph safely.** We built our own openCypher engine, so each graph lives in
+  DynamoDB as a compressed snapshot plus one small change record per write. Conditional writes (a version check) mean
+  two agents acting at the same moment never overwrite each other. We load-tested that: 20 people pressing the same
+  button in the same second move the patient exactly once.
+- **Amazon Polly and Amazon Translate reach families who don't read English.** A family hears their own case in Hindi,
+  or reads it in 10 Indian languages. Every call has a daily spending cap, and the results are cached in Amazon S3, so
+  no walkthrough is paid for twice.
 
-There is no EC2, RDS, NAT gateway or load balancer. The whole prototype stays within the AWS Free Tier.
+Around them: **AWS Lambda** runs the API and all ten agents, at zero cost while idle. **Amazon EventBridge Scheduler**
+wakes the agents every minute, so swaps keep moving when nobody has the site open. **Amazon CloudFront** serves the app
+and the API from one HTTPS domain, with a private S3 bucket behind it. **AWS IAM**, **Systems Manager Parameter Store**
+and **AWS Budgets** keep keys out of the code and costs under control. There is no EC2, RDS, NAT gateway or load
+balancer, and the whole prototype stays within the AWS Free Tier.
+
+Ask KindRed's language model (gpt-oss-120b) is called through the **Amazon Bedrock** Converse API in our code. Our Free
+plan account can't call Bedrock models yet, so the live demo runs the same model through Groq's free tier. One setting
+moves it to Bedrock.
 
 ![One serverless stack on AWS](https://raw.githubusercontent.com/afreenorbit/kindred-aws-techfest/main/screenshots/00-aws-architecture.jpg)
 
@@ -155,6 +166,12 @@ Beyond the numbers:
 ## 7. What comes next
 
 - Pilot with a small group of transplant hospitals and their coordinators.
-- Move Ask KindRed to **Amazon Bedrock** (already supported in the code; one setting switches it).
-- Add more Indian languages to the spoken family view.
-- Connect to hospital lab systems so new results arrive on their own.
+- Move Ask KindRed to **Amazon Bedrock** (already supported in the code; one setting switches it), with Bedrock
+  Guardrails on its answers.
+- Sign-in for coordinators and committees with **Amazon Cognito**. Each hospital's private graph gets its own
+  **AWS KMS** key, and an IAM condition limits each hospital to its own rows in DynamoDB.
+- Connect to hospital lab systems through **AWS HealthLake** (FHIR), so new results arrive on their own and trigger the
+  health watch through **Amazon EventBridge**.
+- Send families **SMS updates** in their language through **AWS End User Messaging**.
+
+All of these are available in the Mumbai region.

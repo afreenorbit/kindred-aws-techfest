@@ -58,7 +58,7 @@ Amazon EventBridge Scheduler ──(every minute)──► the same Lambda: the 
 | **Graph engine** | Our own openCypher parser and executor, in memory, saved to Amazon DynamoDB |
 | **Matching and optimisation** | Google OR-Tools (CP-SAT solver) |
 | **Agents** | Ten agents, plus an MCP tool server with read-only graph tools |
-| **Language model** | gpt-oss-120b for Ask KindRed and the coordinator agent (Amazon Bedrock supported in code) |
+| **Language model** | gpt-oss-120b for Ask KindRed and the coordinator agent. The code calls it through the Amazon Bedrock Converse API; our Free plan account can't call Bedrock models yet, so the live demo uses the same model on Groq's free tier |
 | **Voice and language** | Amazon Polly and Amazon Translate |
 | **Local development** | Docker Compose with DynamoDB Local |
 | **Testing** | pytest for the backend; Artillery load tests |
