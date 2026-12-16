@@ -6,6 +6,7 @@ import type { AgentEdge, AgentFeedItem, AgentGraph, AgentNode } from "@/lib/data
  * each agent next to the graphs it works on. Anything new lands on a ring. */
 const POS: Record<string, [number, number]> = {
   hospitals: [250, 320], exchange: [500, 300], "mem:sunita": [770, 235], "mem:rajesh": [770, 400],
+  "mem:meena": [640, 445], "mem:arjun": [640, 160],
   intake: [105, 175], scheduler: [105, 470], health: [345, 540], liaison: [560, 560],
   matching: [330, 80], crossmatch: [520, 55], committee: [710, 70], human: [910, 85],
   coordinator: [920, 320], ask: [905, 505],

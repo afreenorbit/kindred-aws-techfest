@@ -65,7 +65,9 @@ def _scripted(monkeypatch, *messages) -> FakeGroq:
 
 def test_personas_are_seeded_across_three_graphs():
     rows = c.get("/api/personas").json()
-    assert {r["id"] for r in rows} == {"sunita", "rajesh"}
+    assert {r["id"] for r in rows} == {"sunita", "rajesh", "meena", "arjun"}
+    done = {r["id"]: r for r in rows if r["transplanted"]}  # the finished examples open on the outcome
+    assert set(done) == {"meena", "arjun"} and [len(done[k]["case"]["pairs"]) for k in ("meena", "arjun")] == [2, 3]
     j = c.get("/api/personas/sunita").json()
     assert len(j["readings"]) == 6 and j["stage"] == "watch" and not j["case"]
     # Six months on file, week by week: a lab result or a visit or a weekly check in every past week.

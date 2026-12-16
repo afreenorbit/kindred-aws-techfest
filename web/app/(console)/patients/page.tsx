@@ -22,7 +22,7 @@ export default function Patients() {
   return (
     <div>
       <PageHeader title="Who is waiting, and what is being done for them?"
-        description="Each family has a patient and a relative who wants to donate but can't give to them directly. Start with one of the two demo patients below." />
+        description="Each family has a patient and a relative who wants to donate but can't give to them directly. Follow Sunita or Rajesh week by week, or open Meena and Arjun to see a finished 2-way and 3-way swap." />
 
       <h2 className="text-[1.05rem] font-semibold mb-3" style={{ color: "var(--ink-strong)" }}>Followed week by week</h2>
 
@@ -42,7 +42,7 @@ export default function Patients() {
         : r.data.length === 0 ? (
           <EmptyState title="The demo patients aren't loaded yet"
             action={<button className="btn btn-primary" disabled={!!act.busy} onClick={() => act.run("reset", (a) => a.reset())}>{act.busy ? "Loading…" : "Load the demo"}</button>}>
-            Loading the demo creates the shared pools and both demo patients. It takes a few seconds.
+            Loading the demo creates the shared pools and the demo patients. It takes a few seconds.
           </EmptyState>
         ) : (
           <ul className="grid lg:grid-cols-2 gap-5">
@@ -63,11 +63,12 @@ export default function Patients() {
                     </div>
                     <p className="mt-4 text-sm">{p.story}</p>
                     <div className="mt-4 flex flex-wrap items-center gap-2">
-                      <Tag tone={STAGE_TONE[p.stage ?? ""] ?? "neutral"}>{p.stage_label}</Tag>
-                      {p.last && <span className="text-sm tnum" style={{ color: "var(--ink-strong)" }}>{p.measure.label} {p.last.value}</span>}
+                      {!p.transplanted && <Tag tone={STAGE_TONE[p.stage ?? ""] ?? "neutral"}>{p.stage_label}</Tag>}
+                      {!p.transplanted && p.last && <span className="text-sm tnum" style={{ color: "var(--ink-strong)" }}>{p.measure.label} {p.last.value}</span>}
                       {p.transplanted ? <Tag tone="ok">Transplant done</Tag> : p.case ? <Tag tone="ok">In swap {p.case.loop_id}</Tag> : null}
+                      {p.case && <Tag tone="neutral">{p.case.pairs.length}-way swap · {p.case.route}</Tag>}
                     </div>
-                    {p.trend && <p className="mt-1.5 text-xs muted">{p.trend}</p>}
+                    {p.trend && !p.transplanted && <p className="mt-1.5 text-xs muted">{p.trend}</p>}
                     <p className="mt-4 inline-flex items-center gap-1 text-sm font-semibold" style={{ color: "var(--forest)" }}>
                       Open {p.name.split(" ")[0]}&rsquo;s journey <Icon name="chevron" size={15} />
                     </p>

@@ -33,6 +33,16 @@ def ids() -> list[str]:
     return list(settings()["personas"])
 
 
+def played_out(pid: str) -> bool:
+    """A finished example (personas.yaml `played_out`): its weeks are played to the transplant when the demo loads."""
+    return bool(settings()["personas"][pid].get("played_out"))
+
+
+def journeys() -> list[str]:
+    """The patients whose journey moves week by week (Next week, Run a week, autoplay); not the finished examples."""
+    return [pid for pid in ids() if not played_out(pid)]
+
+
 def get(pid: str) -> dict | None:
     p = settings()["personas"].get(pid)
     return {**p, "id": pid} if p else None
@@ -143,6 +153,14 @@ def trend_text(organ: str, a: dict, projection: bool = True) -> str:
 
 # ---------------------------------------------------------------- seeding
 
+def arrivals(p: dict, week: int | None = None) -> list[dict]:
+    """Families that join during the journey (personas.yaml `arrivals`, one family or a list per week): all of them, or
+    those of one week."""
+    by_week = p.get("arrivals") or {}
+    weeks = [by_week.get(week)] if week is not None else list(by_week.values())
+    return [a for w in weeks if w for a in (w if isinstance(w, list) else [w])]
+
+
 def arrival_pair(spec: dict) -> Pair:
     """A family that joins the pool during a journey (personas.yaml `arrivals`), built like a persona's own pair."""
     return _pair({"approval_age_days": 5, "missing_documents": [], **spec})
@@ -167,7 +185,7 @@ def _pair(p: dict) -> Pair:
     return pr
 
 
-def seed(pid: str, publish_pair: bool = True) -> dict:
+def seed(pid: str, publish_pair: bool = True, at: int | None = None) -> dict:
     """Put one persona in the graph: the pair (published like any family), six months of readings and visits in the
     hospital graph, and a memory graph with the playbooks, a baseline finding, current facts and one earlier session."""
     from swapnet.agents import core
@@ -178,7 +196,7 @@ def seed(pid: str, publish_pair: bool = True) -> dict:
                graph=hospital_graph(p))
     else:
         res = {"published": True, "reused": True}
-    now = int(time.time() * 1000)
+    now = at or int(time.time() * 1000)
     hg, mg, m = hospital_graph(p), memory_graph(pid), p["measure"]
     db.raw("MATCH (:Pair {pair_id: $id})-[:HAS_RESULT|HAS_APPOINTMENT]->(x) DELETE x", {"id": p["pair_id"]}, graph=hg)
     readings = [{"result_id": f"R-{pid[:3]}-{i:02d}", "value": float(v), "at": now - d * DAY_MS, "week": -round(d / 7)}
@@ -255,15 +273,29 @@ def _history(pid: str, p: dict, readings: list[dict], visits: list[dict], now: i
 
 
 def seed_all(publish_pair: bool = True) -> list[dict]:
-    return [seed(pid, publish_pair) for pid in ids()]
+    out = [seed(pid, publish_pair) for pid in journeys()]
+    return out + [play_out(pid, publish_pair) for pid in ids() if played_out(pid)]
+
+
+def play_out(pid: str, publish_pair: bool = True) -> dict:
+    """A finished example: seed the six months on file as they stood a few weeks ago, then play each week since with the
+    rules (no model call, so every load tells the same story) until the transplant is done."""
+    from swapnet.agents import health  # health imports this module
+    p = get(pid)
+    res = seed(pid, publish_pair, at=int(time.time() * 1000) - len(p["future"]) * WEEK_MS)
+    weeks = 0
+    while weeks < len(p["future"]) and not health._transplanted(p):
+        health.advance(pid, rules_only=True)
+        weeks += 1
+    return {**res, "weeks": weeks, "transplanted": health._transplanted(p)}
 
 
 def reset(pid: str) -> dict:
     """Replay a journey from the seeded six months: undo the swap the agents formed (its other families go back to
     waiting), remove families that arrived during the journey, and clear hand-offs, appointments and memory."""
     p = get(pid)
-    arrivals = list((p.get("arrivals") or {}).values())
-    ids = [p["pair_id"], *[a["pair_id"] for a in arrivals]]
+    joined = arrivals(p)
+    ids = [p["pair_id"], *[a["pair_id"] for a in joined]]
     loops = [r["l"] for r in db.raw("MATCH (q:Pair)-[:IN_LOOP]->(l:Loop) WHERE q.pair_id IN $ids RETURN DISTINCT l.loop_id AS l",
                                     {"ids": ids})]
     if loops:
@@ -271,7 +303,7 @@ def reset(pid: str) -> dict:
                {"ls": loops})
         db.raw("MATCH (x)-[:FOR|IN|ABOUT]->(l:Loop) WHERE l.loop_id IN $ls DETACH DELETE x", {"ls": loops})
         db.raw("MATCH (l:Loop) WHERE l.loop_id IN $ls DETACH DELETE l", {"ls": loops})
-    for a in arrivals:
+    for a in joined:
         db.raw("MATCH (q:Pair {pair_id: $id}) OPTIONAL MATCH (q)-[:HAS_DONOR|HAS_PATIENT]->(x) OPTIONAL MATCH (x)-[:HAS_LIVER]->(lv) "
                "DETACH DELETE q, x, lv", {"id": a["pair_id"]})
         db.raw("MATCH (q:Pair {pair_id: $id}) OPTIONAL MATCH (q)-[*1..2]->(x) DETACH DELETE q, x", {"id": a["pair_id"]},
@@ -285,6 +317,8 @@ def reset(pid: str) -> dict:
            "SET d.status = CASE WHEN d.type IN $m THEN 'missing' ELSE 'verified' END",
            {"id": p["pair_id"], "m": p.get("missing_documents", [])}, graph=hospital_graph(p))
     db.event("Health watch", f"{p['name']}'s demo journey (P-{p['pair_id'][-4:]}) restarted from the six months on file.", "info")
+    if played_out(pid):
+        return play_out(pid, publish_pair=False)
     return seed(pid, publish_pair=False)
 
 

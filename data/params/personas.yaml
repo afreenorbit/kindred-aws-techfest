@@ -69,6 +69,79 @@ personas:
       - {days_ago: 90, kind: Donor work-up, note: Daughter's CT volumetry done; graft too small for him (GRWR 0.74%), referred to the swap pool}
       - {days_ago: 28, kind: Hepatology review, note: MELD 18; labs every 90 days}
 
+  # Finished examples: what a successful swap looks like. `played_out`: when the demo loads, their six months on file
+  # are seeded as they stood a few weeks ago and every week since is played with the rules (no model call) until the
+  # transplant is done, so their pages open on the outcome. Replay plays the same story again.
+  meena:
+    name: Meena Kulkarni
+    age: 42
+    organ: kidney
+    pair_id: P-0904
+    hospital: PUN
+    played_out: true
+    story: >-
+      Kidney failure from IgA nephropathy. Her brother wants to donate, but he is blood group B and she is A, so his
+      kidney can't go to her. Another family's donor gives to Meena and her brother gives to their patient: a 2-way
+      swap, and both patients got their transplant.
+    donor: {abo: B, sex: M, relation: brother, age_band: 35-44, bmi: 24.9, untyped_loci: []}
+    patient: {abo: A, sex: F, age_band: 30-44}
+    antigens: [A1, A11, B8, B35, DR3, DR11, DQ2, DQ7]
+    antibodies: {}
+    missing_documents: []
+    approval_age_days: 20
+    measure: {key: egfr, label: eGFR, unit: "ml/min/1.73m²", better: higher}
+    history: [[168, 27], [140, 26], [112, 24], [84, 23], [56, 22], [28, 21]]
+    future: [19, 18, 18, 17]
+    past_visits:
+      - {days_ago: 150, kind: Nephrology review, note: IgA nephropathy; CKD stage 4; referred to the transplant team}
+      - {days_ago: 90, kind: Transplant work-up, note: Brother assessed as donor; blood groups don't match (B to A), referred to the swap pool}
+      - {days_ago: 28, kind: Nephrology review, note: Stable; diet and blood pressure reviewed}
+
+  arjun:
+    name: Arjun Mehta
+    age: 51
+    organ: kidney
+    pair_id: P-0905
+    hospital: DEL
+    played_out: true
+    story: >-
+      Diabetic kidney disease. His wife wants to donate, but she is blood group AB and he is B, and no family in the
+      pool could give straight back. Looking one family further found a 3-way swap: each donor gives to the next
+      family's patient, and all three patients got their transplant.
+    donor: {abo: AB, sex: F, relation: wife, age_band: 45-54, bmi: 25.4, untyped_loci: []}
+    patient: {abo: B, sex: M, age_band: 45-59}
+    antigens: [A2, A33, B58, B51, DR15, DR17, DQ6, DQ2]
+    antibodies: {}
+    missing_documents: []
+    approval_age_days: 22
+    measure: {key: egfr, label: eGFR, unit: "ml/min/1.73m²", better: higher}
+    history: [[168, 25], [140, 24], [112, 23], [84, 22], [56, 21], [28, 20]]
+    future: [19, 18, 17, 16]
+    past_visits:
+      - {days_ago: 160, kind: Nephrology review, note: Diabetic kidney disease; CKD stage 4; referred to the transplant team}
+      - {days_ago: 95, kind: Transplant work-up, note: Wife assessed as donor; blood groups don't match (AB to B), referred to the swap pool}
+      - {days_ago: 28, kind: Nephrology review, note: eGFR 20; vascular access discussed}
+    # Two families join in week 1 and close a 3-way loop: Delhi → Kolkata → Jaipur → Delhi. Their antibodies rule out
+    # every 2-way (Kolkata's patient reacts to Jaipur's donor's B13), so only the deeper search finds it.
+    arrivals:
+      1:
+        - pair_id: P-0906
+          hospital: KOL
+          organ: kidney
+          donor: {abo: A, sex: F, relation: sister, age_band: 35-44, bmi: 23.6, untyped_loci: []}
+          patient: {abo: AB, sex: F, age_band: 30-44}
+          antigens: [A1, A3, B7, B60, DR4, DR13, DQ8, DQ6]
+          antibodies: {B7: 9200, B13: 8700, B44: 8100, A68: 7400}
+          missing_documents: []
+        - pair_id: P-0907
+          hospital: JAI
+          organ: kidney
+          donor: {abo: B, sex: M, relation: husband, age_band: 45-54, bmi: 27.1, untyped_loci: []}
+          patient: {abo: A, sex: F, age_band: 45-59}
+          antigens: [A24, A26, B13, B62, DR7, DR14, DQ5, DQ9]
+          antibodies: {A2: 9000, A11: 8800, B35: 9100, B44: 8600, B8: 8200, B51: 7900, B57: 7200, DR15: 8000, DR3: 7600, DR11: 7500}
+          missing_documents: []
+
 # Stages, from calm to urgent. The health watch picks the most urgent stage whose rule holds.
 # Kidney: lower eGFR is worse. Liver: higher MELD is worse.
 stages:

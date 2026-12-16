@@ -35,8 +35,7 @@ REPAIR_WAIT_HOURS="${REPAIR_WAIT_HOURS:-24}"    # how long the repair workflow w
 REPAIR_ESCALATED_DAYS="${REPAIR_ESCALATED_DAYS:-7}"
 STEP="${1:-all}"
 
-ACCOUNT=$(command aws sts get-caller-identity --query Account --output text | tr -d '
-')
+ACCOUNT=$(command aws sts get-caller-identity --query Account --output text | tr -d '\r\n')
 TABLE="$APP"
 FUNCTION="$APP-api"
 REPO="$APP-api"

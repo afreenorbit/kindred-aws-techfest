@@ -19,6 +19,19 @@ Everything below is graph data, held by KindRed's own graph engine and saved in 
 | Week 2 | It runs the lab tests: all pass | A family joins in Mumbai. 2-way search: 0; 3-way search: found. It forms the 3-way swap |
 | Then | Surgery booked, transplant done in week 4 | Work-ups pass, papers requested and received, surgery booked, transplant done in week 6 |
 
+### Two finished examples
+
+Sunita and Rajesh start out waiting. To show what success looks like without pressing **Next week**, two more kidney
+patients are `played_out` in `personas.yaml`: when the demo loads, their six months on file are seeded as they stood
+four weeks ago and each week since is played with the rules (no model call, so every load tells the same story). Their
+pages open on the finished journey. **Replay** plays the same story again; Run a week and autoplay leave them alone.
+
+| | Meena Kulkarni (P-0904, Pune) | Arjun Mehta (P-0905, Delhi) |
+|---|---|---|
+| Why a swap | Brother is group B, she is A | Wife is group AB, he is B |
+| Swap | 2-way with a waiting family in the pool | 3-way: Delhi → Kolkata → Jaipur. Both families join in week 1 (`arrivals`); their antibodies rule out every 2-way, so only the deeper search finds it |
+| Weeks | 1 search and form, 2 crossmatches pass, 3 surgery booked, 4 transplant done | The same |
+
 Thresholds are program configuration (`data/params/personas.yaml`), each with its source:
 
 - Kidney: eGFR ≤ 20, pre-emptive listing window (OPTN Policy 8); eGFR < 15, kidney failure, CKD stage G5 (KDIGO 2012);

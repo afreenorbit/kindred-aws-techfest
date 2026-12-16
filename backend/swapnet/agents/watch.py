@@ -264,7 +264,7 @@ def run_week_now(w: str) -> None:
     from swapnet import personas
     try:
         with db.in_world(w):
-            for pid in personas.ids():
+            for pid in personas.journeys():
                 _advance(pid)
         sweep()
     finally:
@@ -328,7 +328,7 @@ def _autoplay_tick() -> None:
         if _busy(w):
             continue
         with db.in_world(w):
-            ids = personas.ids()
+            ids = personas.journeys()
             _turn[w] = _turn.get(w, -1) + 1
             _advance(ids[_turn[w] % len(ids)])
 

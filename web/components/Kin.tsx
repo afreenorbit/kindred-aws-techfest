@@ -125,6 +125,8 @@ const FAMILIES: Record<string, { bead: string; patient: Member; donor: Member }>
   // Demo patients (data/params/personas.yaml): who needs the transplant, and who wants to donate.
   sunita: { bead: "#2C5A4B", patient: { role: "Sunita", palette: "peach", accessory: "bow" }, donor: { role: "her husband", palette: "sky", accessory: "glasses" } },
   rajesh: { bead: "#D99A35", patient: { role: "Rajesh", palette: "sand", accessory: "glasses" }, donor: { role: "his daughter", palette: "lilac", accessory: "bow" } },
+  meena: { bead: "#2C5A4B", patient: { role: "Meena", palette: "lilac", accessory: "bow" }, donor: { role: "her brother", palette: "sand", accessory: "none" } },
+  arjun: { bead: "#D99A35", patient: { role: "Arjun", palette: "sky", accessory: "none" }, donor: { role: "his wife", palette: "peach", accessory: "bow" } },
 };
 const PAL: KinPalette[] = ["peach", "sky", "sand", "lilac"];
 const ACC: KinAccessory[] = ["bow", "glasses", "none", "bow"];

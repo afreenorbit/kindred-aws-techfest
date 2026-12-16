@@ -355,14 +355,17 @@ def _find_reason(d) -> str | None:
     return None
 
 
-def run_week(p: dict, now: int, week: int, trigger: str = "weekly review") -> dict:
+def run_week(p: dict, now: int, week: int, trigger: str = "weekly review", rules_only: bool = False) -> dict:
     """Let the model choose this week's step for the patient; fall back to the rules when it can't."""
     read: list[dict] = []
     st = state(p, now, read)
-    catalogue, tools, mcp_note = _tools_over_mcp(p, now, week)
+    # A played-out example runs in this process: during a demo load the writes are still held in memory (db.bulk).
+    catalogue, tools, mcp_note = (TOOLS, CaseTools(p, now, week, by="rules"), None) if rules_only else _tools_over_mcp(p, now, week)
     reason, model, note = "", None, None
     status = ask.status()
-    if status["enabled"]:
+    if rules_only:  # a finished example played out when the demo loads (personas.play_out)
+        note = "Played out when the demo was loaded: the rules ran this week's step."
+    elif status["enabled"]:
         try:
             llm = ask.default_llm(SYSTEM, catalogue)
             messages = llm.start([], f"Trigger: {trigger}. State from the graph: {json.dumps(st, separators=(',', ':'))}")

@@ -8,7 +8,7 @@ import { useAction, useResource } from "@/lib/data/source";
 import type { AgentEdge, AgentFeedItem, AgentGraph, AgentNode } from "@/lib/data/types";
 
 const ID = /\b([PSL]-\d{4})\b/g;
-const PERSONA: Record<string, string> = { "P-0901": "sunita", "P-0902": "rajesh" };
+const PERSONA: Record<string, string> = { "P-0901": "sunita", "P-0902": "rajesh", "P-0904": "meena", "P-0905": "arjun" };
 
 /** Feed text with family and swap ids as links. */
 function Linked({ text }: { text: string }) {

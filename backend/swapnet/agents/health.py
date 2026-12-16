@@ -74,8 +74,7 @@ def _transplanted(p: dict) -> bool:
 def world(p: dict, now: int, week: int) -> list[str]:
     """What happens outside the agents this week. Synthetic, and shown as such."""
     out = []
-    spec = (p.get("arrivals") or {}).get(week)
-    if spec:
+    for spec in personas.arrivals(p, week):
         core.IntakeAgent(spec["hospital"]).add_pair(personas.arrival_pair(spec))
         out.append(f"A new {spec['organ']} family ({spec['pair_id']}) joined the pool in {_city(spec['hospital'])}")
     c = case(p["pair_id"])
@@ -105,7 +104,7 @@ def world(p: dict, now: int, week: int) -> list[str]:
 
 # ---------------------------------------------------------------- one simulated week
 
-def advance(pid: str) -> dict:
+def advance(pid: str, rules_only: bool = False) -> dict:
     from swapnet.agents import coordinator
     p = personas.get(pid)
     if _transplanted(p):
@@ -121,7 +120,7 @@ def advance(pid: str) -> dict:
     if not _transplanted(p):
         finding = _new_reading(p, week, now)
         handoffs = run_handoffs()
-        decision = coordinator.run_week(p, now, week)
+        decision = coordinator.run_week(p, now, week, rules_only=rules_only)
     return {"week": week, "world": events, "finding": finding, "handoffs_run": handoffs, "decision": decision}
 
 
