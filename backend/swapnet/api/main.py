@@ -10,7 +10,8 @@ from fastapi import Depends, FastAPI, Header, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
-from swapnet import access, chat, config, events, explore, organs, personas, programs, reasoning, records, scenario, voice, worlds
+from swapnet import access, chat, config, explore, organs, personas, programs, reasoning, records, scenario, voice, worlds
+from swapnet import events as event_bus  # not "events": the /api/events endpoint below takes that name
 from swapnet.access import Viewer
 from contextlib import asynccontextmanager
 
@@ -489,11 +490,11 @@ def loop_records(loop_id: str):
 @app.get("/api/aws/workflow")
 def aws_workflow():
     """Which of the event-driven AWS pieces this deployment has switched on (for the How it works screen)."""
-    return {"event_bus": events.BUS or None, "records_bucket": records.BUCKET or None,
+    return {"event_bus": event_bus.BUS or None, "records_bucket": records.BUCKET or None,
             "records_retain_days": records.RETAIN_DAYS if records.BUCKET else None,
             "recent_events": [{"type": e["detail_type"], "loop_id": e["detail"].get("loop_id"), "at": e["detail"]["at"],
                                "type_of_world": "private copy" if e["detail"].get("world") else "shared demo"}
-                              for e in events.SENT if e["detail"].get("world", "") == db.world()][-20:][::-1]}
+                              for e in event_bus.SENT if e["detail"].get("world", "") == db.world()][-20:][::-1]}
 
 
 def _workflow(loop_id: str, links: list[dict]) -> list[dict]:
