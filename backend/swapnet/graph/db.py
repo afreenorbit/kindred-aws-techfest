@@ -25,6 +25,7 @@ _graphs_lock = threading.Lock()
 _ran: contextvars.ContextVar[list | None] = contextvars.ContextVar("ran", default=None)
 _world: contextvars.ContextVar[str] = contextvars.ContextVar("world", default="")
 _bulk: contextvars.ContextVar[set | None] = contextvars.ContextVar("bulk", default=None)
+_after: contextvars.ContextVar[list | None] = contextvars.ContextVar("after", default=None)
 # How long a graph is trusted before checking DynamoDB for other processes' writes (one small read).
 SYNC_S = float(os.getenv("KINDRED_SYNC_MS", "1000")) / 1000
 # Every named query that ran in this process, newest last, for the "How it works" screen.
@@ -238,18 +239,34 @@ class bulk:
         self._outer = _bulk.get()
         self._names: set = set() if self._outer is None else self._outer
         self._token = _bulk.set(self._names)
+        if self._outer is None:
+            self._after_token = _after.set([])
         return self
 
     def __exit__(self, *exc):
         _bulk.reset(self._token)
         if self._outer is not None:
             return
+        callbacks = _after.get() or []
+        _after.reset(self._after_token)
         for name in sorted(self._names):
             g = _get(name)
             with g.lock:
                 if g.nodes or g.has_changes() or g.saved:
                     store().flush(g, snapshot=True)
                     g.checked = time.monotonic()
+        for fn in callbacks:
+            fn()
+
+
+def after_save(fn) -> None:
+    """Run fn once what has been written so far is saved: now, or at the end of the bulk block we are in. Used to tell
+    other AWS services about a change (swapnet/events.py) only when they can already read it."""
+    pending = _after.get()
+    if _bulk.get() is not None and pending is not None:
+        pending.append(fn)
+    else:
+        fn()
 
 
 def flush_pending() -> None:

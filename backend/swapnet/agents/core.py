@@ -9,7 +9,7 @@ import threading
 import time
 import uuid
 
-from swapnet import config, organs
+from swapnet import config, events, organs, repair_flow
 from swapnet.agents import narrate, recall
 from swapnet.graph import db, publish
 from swapnet.optimiser.solver import Candidate, best_fallback, expected_transplants, rank_repairs, solve
@@ -198,6 +198,10 @@ def _save(chosen: list[Candidate], run_id: str, policy: str, meta: dict, first: 
                       CREATE (a)-[:IN_LOOP {pos: 0}]->(fb), (b)-[:IN_LOOP {pos: 1}]->(fb)""",
                    {"x": x, "y": y, "main": l["loop_id"], "fid": fid, "organ": l["organ"],
                     "trigger": [p for p in l["pairs"] if p not in (x, y)][0]})
+    if loops:
+        events.emit("SwapsFormed", {"run_id": run_id, "policy": policy, "swaps": [
+            {"loop_id": l["loop_id"], "organ": l["organ"], "kind": l["kind"], "pairs": l["pairs"],
+             "expected_tx": l["expected_tx"]} for l in loops]})
     return loops
 
 
@@ -360,6 +364,7 @@ class CrossmatchCoordinator:
         if left == 0:
             db.raw("MATCH (l:Loop {loop_id: $l}) SET l.status = 'committee'", {"l": loop_id})
             db.event(self.name, f"{_loop_organ(loop_id).done_text} for {loop_id}. Handed to the committee clerk.", "ok")
+            events.emit("SwapReadyForCommittee", {"loop_id": loop_id})
 
 
 # ---------------------------------------------------------------- matching agent
@@ -486,6 +491,10 @@ class MatchingAgent:
                    [("Loop", "loop_id", loop_id), ("Failure", "failure_id", fid)], read=read)
             proposal["task_id"] = task
         db.raw("MATCH (p:Pair {pair_id: $p}) SET p.priority = coalesce(p.priority, 0) + 0.2", {"p": patient_pair})
+        events.emit("LabTestFailed", {
+            "loop_id": loop_id, "task_id": proposal["task_id"], "task_kind": "approve_repair" if best and best.expected >= threshold
+            else "escalate", "failure_id": fid, "failed_link": [donor_pair, patient_pair], "cause": cause, "detail": detail,
+            "released": released, "found_ms": ms, "recommended": (proposal["recommended"] or {}).get("route")})
         return proposal
 
     def _why(self, c: Candidate) -> list[str]:
@@ -542,6 +551,9 @@ class MatchingAgent:
         self.offer(new_id, carry)
         left = [p for p in prop["released"] if p not in pick["pairs"]]
         rematched = self.rematch(left) if left else []
+        repair_flow.decided(task_id)
+        events.emit("RepairDecided", {"task_id": task_id, "loop_id": prop["broken_loop"], "decision": "approved",
+                                      "choice": choice, "new_loop": new_id, "by": approver})
         return {"loop_id": new_id, "pairs": pick["pairs"], "rematched": rematched}
 
     def decline(self, task_id: str, reason: str, by: str = COORDINATOR) -> dict:
@@ -560,6 +572,9 @@ class MatchingAgent:
         db.raw("MATCH (p:Pair) WHERE p.pair_id IN $ids AND p.status = 'waiting' SET p.needs_rematch = true, p.avoid = $avoid",
                {"ids": prop["released"], "avoid": avoid})
         rematched = self.rematch(prop["released"], avoid=[avoid] if avoid else [])
+        repair_flow.decided(task_id)
+        events.emit("RepairDecided", {"task_id": task_id, "loop_id": prop["broken_loop"], "decision": "declined",
+                                      "reason": reason, "by": by})
         return {"declined": prop["broken_loop"], "rematched": rematched}
 
     def rematch(self, pair_ids: list[str], avoid: list[list[str]] | None = None) -> list[dict]:

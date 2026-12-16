@@ -10,7 +10,7 @@ from fastapi import Depends, FastAPI, Header, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
-from swapnet import access, chat, config, explore, organs, personas, programs, reasoning, scenario, voice, worlds
+from swapnet import access, chat, config, events, explore, organs, personas, programs, reasoning, records, scenario, voice, worlds
 from swapnet.access import Viewer
 from contextlib import asynccontextmanager
 
@@ -472,6 +472,28 @@ def loop_detail(loop_id: str):
             "committee": readiness, "decisions": trail, "proposal": proposal,
             "evidence": ev, "checklist": checklist, "timeline": programs.timeline(props),
             "exchange_label": programs.program(props.get("organ") or organs.DEFAULT)["exchange_label"], "queries": tr.ran}
+
+
+@app.get("/api/loops/{loop_id}/records")
+def loop_records(loop_id: str):
+    """The swap's records in Amazon S3 (Object Lock: they can't be changed or deleted while retained), newest first,
+    each with a download link that works for a few minutes. Off without KINDRED_RECORDS_BUCKET."""
+    if not db.raw("MATCH (l:Loop {loop_id: $l}) RETURN l.loop_id AS l", {"l": loop_id}):
+        raise HTTPException(404, "no such loop")
+    try:
+        return records.list_for(loop_id)
+    except (BotoCoreError, ClientError) as e:
+        raise HTTPException(503, f"the records bucket can't be read right now: {e}")
+
+
+@app.get("/api/aws/workflow")
+def aws_workflow():
+    """Which of the event-driven AWS pieces this deployment has switched on (for the How it works screen)."""
+    return {"event_bus": events.BUS or None, "records_bucket": records.BUCKET or None,
+            "records_retain_days": records.RETAIN_DAYS if records.BUCKET else None,
+            "recent_events": [{"type": e["detail_type"], "loop_id": e["detail"].get("loop_id"), "at": e["detail"]["at"],
+                               "type_of_world": "private copy" if e["detail"].get("world") else "shared demo"}
+                              for e in events.SENT if e["detail"].get("world", "") == db.world()][-20:][::-1]}
 
 
 def _workflow(loop_id: str, links: list[dict]) -> list[dict]:

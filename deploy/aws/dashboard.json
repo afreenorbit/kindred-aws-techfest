@@ -1,0 +1,58 @@
+{
+  "start": "-PT3H",
+  "periodOverride": "inherit",
+  "widgets": [
+    {"type": "text", "x": 0, "y": 0, "width": 24, "height": 3, "properties": {"markdown": "## KindRed on AWS, live\nTen agents share each swap graph in **Amazon DynamoDB**. Every save is a conditional write, so when two agents act at the same moment the second one is refused, reloads and tries again: the first chart counts those refusals. A failed lab test starts a **Step Functions** repair workflow through **EventBridge**; its decision and the swap's record land in **S3** under Object Lock. Synthetic data only."}},
+
+    {"type": "metric", "x": 0, "y": 3, "width": 8, "height": 6, "properties": {
+      "title": "Writes DynamoDB refused because another agent saved first",
+      "region": "__REGION__", "view": "timeSeries", "stat": "Sum", "period": 60,
+      "metrics": [["AWS/DynamoDB", "ConditionalCheckFailedRequests", "TableName", "__TABLE__", {"label": "Conflicting writes blocked"}]],
+      "yAxis": {"left": {"min": 0}}}},
+    {"type": "metric", "x": 8, "y": 3, "width": 8, "height": 6, "properties": {
+      "title": "AWS Lambda: requests, errors, throttles",
+      "region": "__REGION__", "view": "timeSeries", "stat": "Sum", "period": 60,
+      "metrics": [["AWS/Lambda", "Invocations", "FunctionName", "__FUNCTION__", {"label": "Requests"}],
+                  ["AWS/Lambda", "Errors", "FunctionName", "__FUNCTION__", {"label": "Errors", "color": "#d62728"}],
+                  ["AWS/Lambda", "Throttles", "FunctionName", "__FUNCTION__", {"label": "Throttled", "color": "#ff7f0e"}]],
+      "yAxis": {"left": {"min": 0}}}},
+    {"type": "metric", "x": 16, "y": 3, "width": 8, "height": 6, "properties": {
+      "title": "AWS Lambda: response time and copies running",
+      "region": "__REGION__", "view": "timeSeries", "period": 60,
+      "metrics": [["AWS/Lambda", "Duration", "FunctionName", "__FUNCTION__", {"stat": "p50", "label": "Median ms"}],
+                  ["AWS/Lambda", "Duration", "FunctionName", "__FUNCTION__", {"stat": "p95", "label": "95th percentile ms"}],
+                  ["AWS/Lambda", "ConcurrentExecutions", "FunctionName", "__FUNCTION__", {"stat": "Maximum", "label": "Copies running (cap 25)", "yAxis": "right"}]],
+      "yAxis": {"left": {"min": 0}, "right": {"min": 0}}}},
+
+    {"type": "metric", "x": 0, "y": 9, "width": 8, "height": 6, "properties": {
+      "title": "Step Functions: swap repair workflows",
+      "region": "__REGION__", "view": "timeSeries", "stat": "Sum", "period": 300,
+      "metrics": [["AWS/States", "ExecutionsStarted", "StateMachineArn", "__STATE_MACHINE_ARN__", {"label": "Started (a lab test failed)"}],
+                  ["AWS/States", "ExecutionsSucceeded", "StateMachineArn", "__STATE_MACHINE_ARN__", {"label": "Closed with a record", "color": "#2ca02c"}],
+                  ["AWS/States", "ExecutionsFailed", "StateMachineArn", "__STATE_MACHINE_ARN__", {"label": "No decision even after escalating", "color": "#d62728"}],
+                  ["AWS/States", "ExecutionsTimedOut", "StateMachineArn", "__STATE_MACHINE_ARN__", {"label": "Timed out", "color": "#ff7f0e"}]],
+      "yAxis": {"left": {"min": 0}}}},
+    {"type": "metric", "x": 8, "y": 9, "width": 8, "height": 6, "properties": {
+      "title": "EventBridge: events routed on the __BUS__ bus",
+      "region": "__REGION__", "view": "timeSeries", "period": 300,
+      "metrics": [[{"expression": "SEARCH('{AWS/Events,EventBusName,RuleName} EventBusName=\"__BUS__\" MetricName=\"MatchedEvents\"', 'Sum', 300)", "id": "m1", "label": ""}],
+                  [{"expression": "SEARCH('{AWS/Events,EventBusName,RuleName} EventBusName=\"__BUS__\" MetricName=\"FailedInvocations\"', 'Sum', 300)", "id": "m2", "label": "failed"}]],
+      "yAxis": {"left": {"min": 0}}}},
+    {"type": "metric", "x": 16, "y": 9, "width": 8, "height": 6, "properties": {
+      "title": "DynamoDB: reads and writes (on-demand)",
+      "region": "__REGION__", "view": "timeSeries", "stat": "Sum", "period": 60,
+      "metrics": [["AWS/DynamoDB", "ConsumedReadCapacityUnits", "TableName", "__TABLE__", {"label": "Read units"}],
+                  ["AWS/DynamoDB", "ConsumedWriteCapacityUnits", "TableName", "__TABLE__", {"label": "Write units"}]],
+      "yAxis": {"left": {"min": 0}}}},
+
+    {"type": "metric", "x": 0, "y": 15, "width": 8, "height": 6, "properties": {
+      "title": "S3: swap records kept under Object Lock",
+      "region": "__REGION__", "view": "singleValue", "stat": "Average", "period": 86400,
+      "metrics": [["AWS/S3", "NumberOfObjects", "BucketName", "__RECORDS_BUCKET__", "StorageType", "AllStorageTypes", {"label": "Records (daily count)"}],
+                  ["AWS/S3", "BucketSizeBytes", "BucketName", "__RECORDS_BUCKET__", "StorageType", "StandardStorage", {"label": "Bytes"}]]}},
+    {"type": "log", "x": 8, "y": 15, "width": 16, "height": 6, "properties": {
+      "title": "Warnings and errors from the function (last 3 hours)",
+      "region": "__REGION__", "view": "table",
+      "query": "SOURCE '/aws/lambda/__FUNCTION__' | fields @timestamp, @message | filter @message like /(?i)(error|warning|traceback|timed out)/ | sort @timestamp desc | limit 20"}}
+  ]
+}

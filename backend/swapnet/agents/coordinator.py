@@ -14,7 +14,7 @@ Decision in the exchange graph and a Finding (with the model's reason and the fu
 import json
 import time
 
-from swapnet import personas
+from swapnet import events, personas
 from swapnet.agents import ask, core, recall
 from swapnet.graph import db, publish
 
@@ -267,6 +267,7 @@ class CaseTools:
                              f"In swap {c['loop_id']} ({c['route']}); transplant booked for {_date(surgery)}", self.now)
         db.event("Scheduler", f"{c['loop_id']} ({c['route']}): committee file complete; surgery booked for {_date(surgery)}, "
                               "same day for every family. Synthetic.", "ok")
+        events.emit("SwapLocked", {"loop_id": c["loop_id"], "route": c["route"], "surgery_at": surgery})
         return {"loop_id": c["loop_id"], "surgery_on": _date(surgery), "committee": "file complete (synthetic approval)"}
 
     def wait(self, reason: str) -> dict:

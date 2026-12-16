@@ -5,17 +5,24 @@
 #   Amazon DynamoDB        the graphs and small expiring keys (one on-demand table, TTL on `exp`)
 #   AWS Lambda             the API (a container image), with a function URL and a cap of 25 concurrent instances
 #   Amazon ECR             the API's image (only the last 2 kept)
-#   Amazon S3              the static web app, and a cache for spoken and translated walkthroughs (expires in 30 days)
+#   Amazon S3              the static web app; a cache for spoken and translated walkthroughs (expires in 30 days); and
+#                          the swap records bucket: every repair decision and locked swap as JSON under Object Lock
 #   Amazon CloudFront      HTTPS in front of both; /api/* goes to Lambda, the rest to S3; a CloudFront Function routes pages
-#   Amazon EventBridge     Scheduler: the agents' watch, once a minute (skipped while nobody is using the site)
+#   Amazon EventBridge     Scheduler: the agents' watch, once a minute (skipped while nobody is using the site). And the
+#                          `kindred` event bus: agents announce swap events; rules start the repair workflow (LabTestFailed)
+#                          and write a locked swap's record (SwapLocked); an archive keeps every event 90 days
+#   AWS Step Functions     `kindred-swap-repair`: a broken swap waits for a person (callback), escalates if nobody
+#                          decides, then writes its record to S3 and announces it
 #   Amazon Bedrock         Ask KindRed's model (Groq until the account has Bedrock access); Amazon Polly and
 #                          Amazon Translate: spoken walkthroughs
-#   AWS IAM                one role for the function, one for the scheduler
-#   Amazon CloudWatch      the function's logs, kept 3 days
+#   AWS IAM                one role each for the function, the scheduler, the workflow and the event rules
+#   Amazon CloudWatch      the function's logs, kept 3 days, and the `kindred` dashboard (Lambda, DynamoDB write
+#                          conflicts, workflows, events, records)
 #   AWS Systems Manager    Parameter Store: the secret CloudFront sends to the function, and the Groq key
 #   AWS Budgets            a monthly budget with an alert (set ALERT_EMAIL to be emailed at 80% and 100%)
 #
-# Usage (from the repo root, with Docker running):  bash deploy/aws/deploy.sh [all|base|api|web|budget|seed|config]
+# Usage (from the repo root, with Docker running):
+#   bash deploy/aws/deploy.sh [all|base|api|flow|dashboard|web|budget|seed|config]
 set -euo pipefail
 export MSYS_NO_PATHCONV=1 AWS_PAGER=""
 
@@ -23,16 +30,26 @@ REGION="${AWS_REGION:-ap-south-1}"
 APP="${APP:-kindred}"
 BUDGET_USD="${BUDGET_USD:-5}"
 AI_DAILY_USD="${AI_DAILY_USD:-0.10}"
+RECORDS_DAYS="${RECORDS_DAYS:-365}"             # how long a swap record can't be changed or deleted (Object Lock)
+REPAIR_WAIT_HOURS="${REPAIR_WAIT_HOURS:-24}"    # how long the repair workflow waits for a person before escalating
+REPAIR_ESCALATED_DAYS="${REPAIR_ESCALATED_DAYS:-7}"
 STEP="${1:-all}"
 
-ACCOUNT=$(command aws sts get-caller-identity --query Account --output text | tr -d '')
+ACCOUNT=$(command aws sts get-caller-identity --query Account --output text | tr -d '
+')
 TABLE="$APP"
 FUNCTION="$APP-api"
 REPO="$APP-api"
 WEB_BUCKET="$APP-web-$ACCOUNT-$REGION"
 CACHE_BUCKET="$APP-cache-$ACCOUNT-$REGION"
+RECORDS_BUCKET="$APP-records-$ACCOUNT-$REGION"
+BUS="$APP"
+STATE_MACHINE="$APP-swap-repair"
+SM_ARN="arn:aws:states:$REGION:$ACCOUNT:stateMachine:$STATE_MACHINE"
 ROLE="$APP-api-role"
 SCHED_ROLE="$APP-scheduler-role"
+FLOW_ROLE="$APP-workflow-role"
+EVENTS_ROLE="$APP-events-role"
 REGISTRY="$ACCOUNT.dkr.ecr.$REGION.amazonaws.com"
 IMAGE="$REGISTRY/$REPO"
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -72,6 +89,21 @@ data() {
 EOF
   aws s3api put-bucket-lifecycle-configuration --bucket "$CACHE_BUCKET" --lifecycle-configuration "file://$(w "$TMP/lifecycle.json")"
 
+  # Swap records: one JSON file per decision, kept under Object Lock (governance mode) so it can't be overwritten or
+  # deleted for RECORDS_DAYS. Object Lock has to be switched on when the bucket is made, and it turns versioning on.
+  say "S3 bucket $RECORDS_BUCKET (swap records, Object Lock for $RECORDS_DAYS days)"
+  if ! aws s3api head-bucket --bucket "$RECORDS_BUCKET" >/dev/null 2>&1; then
+    aws s3api create-bucket --bucket "$RECORDS_BUCKET" --create-bucket-configuration LocationConstraint="$REGION" \
+      --object-lock-enabled-for-bucket >/dev/null
+  fi
+  aws s3api put-public-access-block --bucket "$RECORDS_BUCKET" --public-access-block-configuration \
+    BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true
+  aws s3api put-bucket-tagging --bucket "$RECORDS_BUCKET" --tagging "TagSet=[{Key=app,Value=$APP}]"
+  cat > "$TMP/lock.json" <<EOF
+{"ObjectLockEnabled": "Enabled", "Rule": {"DefaultRetention": {"Mode": "GOVERNANCE", "Days": $RECORDS_DAYS}}}
+EOF
+  aws s3api put-object-lock-configuration --bucket "$RECORDS_BUCKET" --object-lock-configuration "file://$(w "$TMP/lock.json")"
+
   say "Origin secret in SSM Parameter Store"
   if ! SECRET=$(aws ssm get-parameter --name "/$APP/origin-secret" --with-decryption --query Parameter.Value --output text 2>/dev/null); then
     SECRET=$(openssl rand -hex 24)
@@ -104,7 +136,13 @@ EOF
    "Resource": ["arn:aws:bedrock:$REGION::foundation-model/openai.gpt-oss-120b-1:0",
                 "arn:aws:bedrock:$REGION::foundation-model/openai.gpt-oss-20b-1:0"]},
   {"Sid": "Self", "Effect": "Allow", "Action": "lambda:InvokeFunction",
-   "Resource": "arn:aws:lambda:$REGION:$ACCOUNT:function:$FUNCTION"}
+   "Resource": "arn:aws:lambda:$REGION:$ACCOUNT:function:$FUNCTION"},
+  {"Sid": "Events", "Effect": "Allow", "Action": "events:PutEvents", "Resource": "arn:aws:events:$REGION:$ACCOUNT:event-bus/$BUS"},
+  {"Sid": "WorkflowCallbacks", "Effect": "Allow",
+   "Action": ["states:SendTaskSuccess", "states:SendTaskFailure", "states:SendTaskHeartbeat"], "Resource": "*"},
+  {"Sid": "Records", "Effect": "Allow", "Action": ["s3:PutObject", "s3:GetObject", "s3:GetObjectVersion", "s3:GetObjectRetention"],
+   "Resource": "arn:aws:s3:::$RECORDS_BUCKET/*"},
+  {"Sid": "RecordsList", "Effect": "Allow", "Action": "s3:ListBucket", "Resource": "arn:aws:s3:::$RECORDS_BUCKET"}
 ]}
 EOF
   aws iam put-role-policy --role-name "$ROLE" --policy-name "$APP-api" --policy-document "file://$(w "$TMP/policy.json")"
@@ -123,6 +161,37 @@ EOF
   "Resource": "arn:aws:lambda:$REGION:$ACCOUNT:function:$FUNCTION"}]}
 EOF
   aws iam put-role-policy --role-name "$SCHED_ROLE" --policy-name "$APP-scheduler" --policy-document "file://$(w "$TMP/sched-policy.json")"
+
+  say "IAM role $FLOW_ROLE (Step Functions: call the function, announce on the bus)"
+  cat > "$TMP/trust-flow.json" <<EOF
+{"Version": "2012-10-17", "Statement": [{"Effect": "Allow", "Principal": {"Service": "states.amazonaws.com"},
+  "Action": "sts:AssumeRole", "Condition": {"StringEquals": {"aws:SourceAccount": "$ACCOUNT"}}}]}
+EOF
+  if ! aws iam get-role --role-name "$FLOW_ROLE" >/dev/null 2>&1; then
+    aws iam create-role --role-name "$FLOW_ROLE" --assume-role-policy-document "file://$(w "$TMP/trust-flow.json")" \
+      --tags Key=app,Value="$APP" >/dev/null
+  fi
+  cat > "$TMP/flow-policy.json" <<EOF
+{"Version": "2012-10-17", "Statement": [
+  {"Effect": "Allow", "Action": "lambda:InvokeFunction",
+   "Resource": ["arn:aws:lambda:$REGION:$ACCOUNT:function:$FUNCTION", "arn:aws:lambda:$REGION:$ACCOUNT:function:$FUNCTION:*"]},
+  {"Effect": "Allow", "Action": "events:PutEvents", "Resource": "arn:aws:events:$REGION:$ACCOUNT:event-bus/$BUS"}]}
+EOF
+  aws iam put-role-policy --role-name "$FLOW_ROLE" --policy-name "$APP-workflow" --policy-document "file://$(w "$TMP/flow-policy.json")"
+
+  say "IAM role $EVENTS_ROLE (EventBridge: start the repair workflow)"
+  cat > "$TMP/trust-events.json" <<EOF
+{"Version": "2012-10-17", "Statement": [{"Effect": "Allow", "Principal": {"Service": "events.amazonaws.com"},
+  "Action": "sts:AssumeRole", "Condition": {"StringEquals": {"aws:SourceAccount": "$ACCOUNT"}}}]}
+EOF
+  if ! aws iam get-role --role-name "$EVENTS_ROLE" >/dev/null 2>&1; then
+    aws iam create-role --role-name "$EVENTS_ROLE" --assume-role-policy-document "file://$(w "$TMP/trust-events.json")" \
+      --tags Key=app,Value="$APP" >/dev/null
+  fi
+  cat > "$TMP/events-policy.json" <<EOF
+{"Version": "2012-10-17", "Statement": [{"Effect": "Allow", "Action": "states:StartExecution", "Resource": "$SM_ARN"}]}
+EOF
+  aws iam put-role-policy --role-name "$EVENTS_ROLE" --policy-name "$APP-events" --policy-document "file://$(w "$TMP/events-policy.json")"
 }
 
 # ------------------------------------------------------------------ the function's settings
@@ -138,7 +207,8 @@ envjson() {
   "KINDRED_GROQ_MODEL": "openai/gpt-oss-120b", "KINDRED_GROQ_FALLBACK": "openai/gpt-oss-20b", "GROQ_API_KEY": "$GROQ_KEY",
   "KINDRED_BEDROCK_MODEL": "openai.gpt-oss-120b-1:0", "KINDRED_BEDROCK_FALLBACK": "openai.gpt-oss-20b-1:0",
   "KINDRED_VOICE": "polly", "KINDRED_POLLY_ENGINE": "standard", "KINDRED_CACHE_BUCKET": "$CACHE_BUCKET",
-  "KINDRED_AI_DAILY_USD": "$AI_DAILY_USD", "KINDRED_ORIGIN_SECRET": "$SECRET", "KINDRED_WATCH": "0", "HOME": "/tmp"}}
+  "KINDRED_AI_DAILY_USD": "$AI_DAILY_USD", "KINDRED_ORIGIN_SECRET": "$SECRET", "KINDRED_WATCH": "0", "HOME": "/tmp",
+  "KINDRED_EVENT_BUS": "$BUS", "KINDRED_RECORDS_BUCKET": "$RECORDS_BUCKET", "KINDRED_RECORDS_DAYS": "$RECORDS_DAYS"}}
 EOF
 )
 }
@@ -223,6 +293,71 @@ EOF
       cat "$TMP/err"; sleep 10
     done
   fi
+}
+
+# ------------------------------------------------------------------ flow: EventBridge bus, rules, archive; Step Functions
+flow() {
+  FN_ARN=$(aws lambda get-function --function-name "$FUNCTION" --query Configuration.FunctionArn --output text)
+
+  say "EventBridge event bus $BUS"
+  if ! aws events describe-event-bus --name "$BUS" >/dev/null 2>&1; then
+    aws events create-event-bus --name "$BUS" --tags Key=app,Value="$APP" >/dev/null
+  fi
+  BUS_ARN=$(aws events describe-event-bus --name "$BUS" --query Arn --output text)
+
+  say "EventBridge archive $APP-events (every event, 90 days, replayable)"
+  if ! aws events describe-archive --archive-name "$APP-events" >/dev/null 2>&1; then
+    aws events create-archive --archive-name "$APP-events" --event-source-arn "$BUS_ARN" --retention-days 90 \
+      --event-pattern '{"source": [{"prefix": "kindred."}]}' >/dev/null
+  fi
+
+  say "Step Functions state machine $STATE_MACHINE"
+  python "$(w "$HERE/render.py")" "$(w "$HERE/swap-repair.asl.json")" "$(w "$TMP/asl.json")" \
+    FUNCTION_ARN="$FN_ARN" EVENT_BUS="$BUS" \
+    "setting:wait_seconds=$((REPAIR_WAIT_HOURS * 3600))" "setting:wait_hours=$REPAIR_WAIT_HOURS" \
+    "setting:escalated_wait_seconds=$((REPAIR_ESCALATED_DAYS * 86400))"
+  FLOW_ROLE_ARN=$(aws iam get-role --role-name "$FLOW_ROLE" --query Role.Arn --output text)
+  if aws stepfunctions describe-state-machine --state-machine-arn "$SM_ARN" >/dev/null 2>&1; then
+    aws stepfunctions update-state-machine --state-machine-arn "$SM_ARN" --definition "file://$(w "$TMP/asl.json")" \
+      --role-arn "$FLOW_ROLE_ARN" >/dev/null
+  else
+    for i in 1 2 3 4 5 6; do   # a new role takes a few seconds before Step Functions may assume it
+      if aws stepfunctions create-state-machine --name "$STATE_MACHINE" --type STANDARD --definition "file://$(w "$TMP/asl.json")" \
+          --role-arn "$FLOW_ROLE_ARN" --tags key=app,value="$APP" >/dev/null 2>"$TMP/err"; then break; fi
+      cat "$TMP/err"; sleep 10
+    done
+  fi
+
+  say "EventBridge rule: LabTestFailed starts the repair workflow"
+  EVENTS_ROLE_ARN=$(aws iam get-role --role-name "$EVENTS_ROLE" --query Role.Arn --output text)
+  aws events put-rule --name "$APP-lab-test-failed" --event-bus-name "$BUS" --state ENABLED \
+    --description "A lab test broke a swap: start the KindRed repair workflow" \
+    --event-pattern '{"source": ["kindred.exchange"], "detail-type": ["LabTestFailed"]}' >/dev/null
+  cat > "$TMP/targets-repair.json" <<EOF
+[{"Id": "repair-workflow", "Arn": "$SM_ARN", "RoleArn": "$EVENTS_ROLE_ARN", "InputPath": "\$.detail",
+  "RetryPolicy": {"MaximumRetryAttempts": 20, "MaximumEventAgeInSeconds": 3600}}]
+EOF
+  aws events put-targets --rule "$APP-lab-test-failed" --event-bus-name "$BUS" --targets "file://$(w "$TMP/targets-repair.json")" >/dev/null
+
+  say "EventBridge rule: SwapLocked writes the swap's record to S3"
+  RULE_ARN=$(aws events put-rule --name "$APP-swap-locked" --event-bus-name "$BUS" --state ENABLED \
+    --description "A swap is locked for surgery: write its record to the S3 records bucket" \
+    --event-pattern '{"source": ["kindred.exchange"], "detail-type": ["SwapLocked"]}' --query RuleArn --output text)
+  cat > "$TMP/targets-locked.json" <<EOF
+[{"Id": "swap-record", "Arn": "$FN_ARN", "RetryPolicy": {"MaximumRetryAttempts": 20, "MaximumEventAgeInSeconds": 3600}}]
+EOF
+  aws events put-targets --rule "$APP-swap-locked" --event-bus-name "$BUS" --targets "file://$(w "$TMP/targets-locked.json")" >/dev/null
+  aws lambda add-permission --function-name "$FUNCTION" --statement-id "$APP-swap-locked" --action lambda:InvokeFunction \
+    --principal events.amazonaws.com --source-arn "$RULE_ARN" >/dev/null 2>&1 || true
+}
+
+# ------------------------------------------------------------------ CloudWatch dashboard
+dashboard() {
+  say "CloudWatch dashboard $APP"
+  python "$(w "$HERE/render.py")" "$(w "$HERE/dashboard.json")" "$(w "$TMP/dashboard.json")" \
+    REGION="$REGION" FUNCTION="$FUNCTION" TABLE="$TABLE" STATE_MACHINE_ARN="$SM_ARN" BUS="$BUS" RECORDS_BUCKET="$RECORDS_BUCKET"
+  aws cloudwatch put-dashboard --dashboard-name "$APP" --dashboard-body "file://$(w "$TMP/dashboard.json")" >/dev/null
+  say "Dashboard: https://$REGION.console.aws.amazon.com/cloudwatch/home?region=$REGION#dashboards/dashboard/$APP"
 }
 
 # ------------------------------------------------------------------ web: static export to S3, CloudFront in front
@@ -348,12 +483,14 @@ seed() {
 }
 
 case "$STEP" in
-  all) data; iam; api; web; budget; seed ;;
-  api) data; iam; api ;;
+  all) data; iam; api; flow; web; dashboard; budget; seed ;;
+  api) data; iam; api; flow ;;
+  flow) data; iam; flow ;;
+  dashboard) dashboard ;;
   web) data; web ;;
   budget) budget ;;
   base) data; iam ;;
   seed) seed ;;
   config) data; config ;;
-  *) echo "usage: $0 [all|base|api|web|budget|seed|config]"; exit 2 ;;
+  *) echo "usage: $0 [all|base|api|flow|dashboard|web|budget|seed|config]"; exit 2 ;;
 esac

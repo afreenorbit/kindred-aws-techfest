@@ -1,8 +1,9 @@
 "use client";
 import { useRouteParam } from "@/lib/route";
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
+import { get } from "@/lib/api";
 import ExchangeGraph, { GraphLegend, type GEdge, type GNode } from "@/components/app/ExchangeGraph";
 import { EmptyState, ErrorState, Loading, PageHeader, Section, StatusPill, Tag } from "@/components/app/ui";
 import { organOf } from "@/lib/organs";
@@ -249,7 +250,58 @@ function ExchangeDetail({ id }: { id: string }) {
         </Section>
       </div>
 
+      <SwapRecords ids={[id, ...(data.replaces ? [data.replaces] : [])]} refreshKey={`${loop.status}|${prop?.status ?? ""}`} />
     </div>
+  );
+}
+
+const RECORD_LABEL: Record<string, string> = {
+  repair_approved: "Repair approved", repair_declined: "Repair declined", swap_locked: "Swap locked for surgery",
+};
+
+/** The swap's records in Amazon S3 (Object Lock): written by the Step Functions repair workflow after a person decides,
+ *  and by an EventBridge rule when the swap is booked for surgery. Shown only on the live site with records switched on. */
+function SwapRecords({ ids, refreshKey }: { ids: string[]; refreshKey: string }) {
+  const { mode } = useData();
+  const [recs, setRecs] = useState<any[]>([]);
+  const [enabled, setEnabled] = useState(false);
+  const key = ids.join(",");
+  useEffect(() => {
+    if (mode !== "live") return;
+    let alive = true;
+    const load = () => Promise.all(key.split(",").map((x) => get(`/api/loops/${encodeURIComponent(x)}/records`)
+      .then((r) => ({ ...r, loop: x })).catch(() => null)))
+      .then((rs) => {
+        if (!alive) return;
+        const ok = rs.filter(Boolean) as any[];
+        setEnabled(ok.some((r) => r.enabled));
+        setRecs(ok.flatMap((r) => (r.records ?? []).map((x: any) => ({ ...x, loop: r.loop }))));
+      });
+    load();
+    // The workflow writes a record a few seconds after a decision: look again shortly.
+    const t1 = setTimeout(load, 8000), t2 = setTimeout(load, 20000);
+    return () => { alive = false; clearTimeout(t1); clearTimeout(t2); };
+  }, [mode, key, refreshKey]);
+  if (mode !== "live" || !enabled) return null;
+  const when = (iso: string) => new Date(iso).toLocaleString("en-IN", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
+  return (
+    <Section className="mt-10" title="Swap records"
+      description="Every repair decision, and every swap booked for surgery, is saved to Amazon S3 under Object Lock: nobody can change or delete it while it is kept. Each link works for 5 minutes.">
+      {recs.length === 0 ? <p className="text-sm muted">No record yet. One is written when a person decides on a repair, or when the swap is booked for surgery.</p> : (
+        <ul className="panel divide-y">
+          {recs.map((r) => (
+            <li key={r.key} className="px-4 py-3 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 text-sm">
+              <span>
+                <span className="font-semibold" style={{ color: "var(--ink-strong)" }}>{RECORD_LABEL[r.kind] ?? String(r.kind ?? "Record").replace(/_/g, " ")}</span>
+                <span className="muted"> · {r.loop} · {when(r.saved_at)}</span>
+              </span>
+              <span className="text-xs muted tnum">{r.locked_until ? <>locked until {new Date(r.locked_until).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })}</> : "kept"}{r.sha256 ? <> · SHA-256 {r.sha256.slice(0, 12)}…</> : null}</span>
+              <a className="font-semibold underline" href={r.url} target="_blank" rel="noopener noreferrer">Open the record</a>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Section>
   );
 }
 

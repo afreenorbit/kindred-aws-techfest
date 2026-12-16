@@ -1,0 +1,105 @@
+{
+  "Comment": "KindRed: see a swap broken by a failed lab test through to a person's decision and a record in S3 that can't be changed (swapnet/repair_flow.py). Started by the EventBridge rule for LabTestFailed. deploy.sh fills in the function's ARN, the event bus and the Settings.",
+  "StartAt": "Settings",
+  "States": {
+    "Settings": {
+      "Type": "Pass",
+      "Comment": "How long to wait for a person before escalating, and after escalating (deploy.sh: REPAIR_WAIT_HOURS, REPAIR_ESCALATED_DAYS).",
+      "Result": {"wait_seconds": 86400, "wait_hours": 24, "escalated_wait_seconds": 604800},
+      "ResultPath": "$.settings",
+      "Next": "Wait for the coordinator"
+    },
+    "Wait for the coordinator": {
+      "Type": "Task",
+      "Comment": "Callback step: the function keeps the token on the repair Task in the graph; approving or declining the repair in the app sends it back.",
+      "Resource": "arn:aws:states:::lambda:invoke.waitForTaskToken",
+      "Parameters": {
+        "FunctionName": "__FUNCTION_ARN__",
+        "Payload": {"kindred_task": "repair_wait", "world.$": "$.world", "task_id.$": "$.task_id", "token.$": "$$.Task.Token"}
+      },
+      "TimeoutSecondsPath": "$.settings.wait_seconds",
+      "ResultPath": "$.outcome",
+      "Retry": [{"ErrorEquals": ["Lambda.ServiceException", "Lambda.AWSLambdaException", "Lambda.SdkClientException", "Lambda.TooManyRequestsException"],
+                 "IntervalSeconds": 2, "MaxAttempts": 4, "BackoffRate": 2}],
+      "Catch": [{"ErrorEquals": ["States.Timeout"], "ResultPath": null, "Next": "Escalate"},
+                {"ErrorEquals": ["KindRed.TaskGone"], "ResultPath": "$.error", "Next": "Swap no longer exists"}],
+      "Next": "Write the record"
+    },
+    "Escalate": {
+      "Type": "Task",
+      "Comment": "Nobody decided in time: record an escalation in the graph (unless a decision arrived meanwhile).",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": {
+        "FunctionName": "__FUNCTION_ARN__",
+        "Payload": {"kindred_task": "repair_escalate", "world.$": "$.world", "task_id.$": "$.task_id", "hours.$": "$.settings.wait_hours"}
+      },
+      "ResultSelector": {"decision.$": "$.Payload.decision"},
+      "ResultPath": "$.escalation",
+      "Retry": [{"ErrorEquals": ["Lambda.ServiceException", "Lambda.AWSLambdaException", "Lambda.SdkClientException", "Lambda.TooManyRequestsException"],
+                 "IntervalSeconds": 2, "MaxAttempts": 4, "BackoffRate": 2}],
+      "Next": "Decided meanwhile?"
+    },
+    "Decided meanwhile?": {
+      "Type": "Choice",
+      "Choices": [
+        {"Variable": "$.escalation.decision", "StringEquals": "open", "Next": "Wait after escalating"},
+        {"Variable": "$.escalation.decision", "StringEquals": "gone", "Next": "Swap no longer exists"}
+      ],
+      "Default": "Write the record"
+    },
+    "Wait after escalating": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke.waitForTaskToken",
+      "Parameters": {
+        "FunctionName": "__FUNCTION_ARN__",
+        "Payload": {"kindred_task": "repair_wait", "again": true, "world.$": "$.world", "task_id.$": "$.task_id", "token.$": "$$.Task.Token"}
+      },
+      "TimeoutSecondsPath": "$.settings.escalated_wait_seconds",
+      "ResultPath": "$.outcome",
+      "Retry": [{"ErrorEquals": ["Lambda.ServiceException", "Lambda.AWSLambdaException", "Lambda.SdkClientException", "Lambda.TooManyRequestsException"],
+                 "IntervalSeconds": 2, "MaxAttempts": 4, "BackoffRate": 2}],
+      "Catch": [{"ErrorEquals": ["States.Timeout"], "ResultPath": null, "Next": "No decision"},
+                {"ErrorEquals": ["KindRed.TaskGone"], "ResultPath": "$.error", "Next": "Swap no longer exists"}],
+      "Next": "Write the record"
+    },
+    "Write the record": {
+      "Type": "Task",
+      "Comment": "The broken swap, the repair proposed and the decision, as one JSON file in the S3 records bucket (Object Lock).",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": {
+        "FunctionName": "__FUNCTION_ARN__",
+        "Payload": {"kindred_task": "repair_record", "world.$": "$.world", "task_id.$": "$.task_id"}
+      },
+      "ResultSelector": {"decision.$": "$.Payload.decision", "stored.$": "$.Payload.stored", "key.$": "$.Payload.key", "sha256.$": "$.Payload.sha256"},
+      "ResultPath": "$.record",
+      "Retry": [{"ErrorEquals": ["Lambda.ServiceException", "Lambda.AWSLambdaException", "Lambda.SdkClientException", "Lambda.TooManyRequestsException"],
+                 "IntervalSeconds": 2, "MaxAttempts": 4, "BackoffRate": 2}],
+      "Next": "Announce"
+    },
+    "Announce": {
+      "Type": "Task",
+      "Comment": "Tell the event bus the repair is closed (and where its record is).",
+      "Resource": "arn:aws:states:::events:putEvents",
+      "Parameters": {
+        "Entries": [{
+          "EventBusName": "__EVENT_BUS__",
+          "Source": "kindred.workflow",
+          "DetailType": "RepairClosed",
+          "Detail": {"world.$": "$.world", "loop_id.$": "$.loop_id", "task_id.$": "$.task_id", "decision.$": "$.record.decision",
+                     "record_key.$": "$.record.key", "sha256.$": "$.record.sha256", "execution.$": "$$.Execution.Id"}
+        }]
+      },
+      "ResultPath": null,
+      "End": true
+    },
+    "Swap no longer exists": {
+      "Type": "Succeed",
+      "Comment": "The task is gone, e.g. the private demo copy it belonged to has expired."
+    },
+    "No decision": {
+      "Type": "Fail",
+      "Error": "KindRed.NoDecision",
+      "Cause": "Nobody approved or declined the repair, even after escalating it."
+    }
+  }
+}
